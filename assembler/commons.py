@@ -80,11 +80,16 @@ def search(query, limit=6, min_width=900, categories=None):
     q = (query or "").strip()
 
     # 1) التصنيفات — الأضمن
+    # بنجرّب الاسم كامل وبعدين نقصّره كلمة كلمة:
+    # "Damanhur Egypt street" -> "Damanhur Egypt" -> "Damanhur"
     cats = list(categories or [])
-    cats.append(q)                       # "Damanhur"
-    first = q.split(",")[0].split(" in ")[0].strip()
-    if first and first not in cats:
-        cats.append(first)               # أول كلمة من الاستعلام
+    clean = re.sub(r"[,\u060c]", " ", q)
+    clean = re.sub(r"\b(in|at|of|the)\b", " ", clean, flags=re.I)
+    words = [w for w in clean.split() if w]
+    for k in range(len(words), 0, -1):
+        cand = " ".join(words[:k])
+        if cand not in cats:
+            cats.append(cand)
     seen = set()
     for c in cats:
         c = c.strip()
