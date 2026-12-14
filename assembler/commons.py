@@ -33,18 +33,25 @@ def search(query, limit=6, min_width=900):
     }
     r = requests.get(API, params=params, headers=UA, timeout=45)
     r.raise_for_status()
-    pages = (r.json().get("query") or {}).get("pages") or {}
+    body = r.json()
+    pages = (body.get("query") or {}).get("pages") or {}
 
+    diag = {"http": r.status_code, "raw": len(pages),
+            "keys": list(body.keys()),
+            "err": (body.get("error") or {}).get("code"),
+            "rejected": []}
     out = []
     for p in pages.values():
         ii = (p.get("imageinfo") or [{}])[0]
         if not ii:
             continue
         if (ii.get("width") or 0) < min_width:
+            diag["rejected"].append(("small", p.get("title", "")[:40], ii.get("width")))
             continue
         meta = ii.get("extmetadata") or {}
         lic = (meta.get("LicenseShortName") or {}).get("value", "")
         if not _allowed(lic):
+            diag["rejected"].append(("licence", p.get("title", "")[:40], lic))
             continue
         artist = (meta.get("Artist") or {}).get("value", "")
         # شيل أي HTML من اسم المصوّر
@@ -59,4 +66,4 @@ def search(query, limit=6, min_width=900):
         })
         if len(out) >= limit:
             break
-    return out
+    return out, diag
