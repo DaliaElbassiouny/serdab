@@ -1,106 +1,120 @@
 """
-سرداب — بحث عن صور حرة في Wikimedia Commons
-بيرجّع صور مرخّصة للاستخدام التجاري بس، ومعاها اسم المصوّر والرخصة للنسب.
+سرداب — صور حرة من Wikimedia Commons
+
+الترتيب مقصود:
+  1) التصنيف (categorymembers) — مش بيستخدم محرك البحث، فمستحيل يطلّع too-busy
+  2) prefixsearch — بحث بالعنوان، برضه من غير محرك البحث
+  3) البحث العادي (CirrusSearch) — آخر حل، وبيقع وقت الزحمة
+كل صورة بترجع بالرخصة واسم المصوّر للنسب.
 """
+import re, time
 import requests
 
 API = "https://commons.wikimedia.org/w/api.php"
-UA = {"User-Agent": "SerdabBot/1.0 (youtube channel; contact via github.com/DaliaElbassiouny/serdab)"}
+UA = {"User-Agent": "SerdabBot/1.0 (+https://github.com/DaliaElbassiouny/serdab)"}
 
-# رخص بتسمح بالاستخدام التجاري. أي حاجة تانية (NonCommercial / NoDerivatives / Fair use) بترفض.
 OK_PREFIX = ("cc0", "cc by", "cc-by", "public domain", "pd-", "attribution")
-BAD_PARTS = ("nc", "noncommercial", "nd", "noderiv", "fair use", "non-free")
+BAD_WORDS = ("nc", "nd", "noncommercial", "noderivatives", "noderivs")
+BAD_PHRASES = ("fair use", "non-free", "nonfree", "all rights reserved")
 
 
 def _allowed(lic: str) -> bool:
     l = (lic or "").strip().lower()
     if not l:
         return False
-    if any(b in l.replace("-", " ").split() or b in l for b in BAD_PARTS):
+    if any(p in l for p in BAD_PHRASES):
+        return False
+    words = re.split(r"[\s\-]+", l)
+    if any(w in BAD_WORDS for w in words):
         return False
     return l.startswith(OK_PREFIX)
 
 
-def search(query, limit=6, min_width=900, tries=3):
-    """بيدوّر ويرجّع (نتايج، تشخيص). بيجرّب تاني لو محرك البحث مزحوم،
-    وبيرجع لواجهة أخف (opensearch على الكاتيجوري) لو فضل يرفض."""
-    import time
-
-    diag = {"attempts": [], "rejected": []}
-
-    def _collect(pages):
-        out = []
-        for p in pages.values():
-            ii = (p.get("imageinfo") or [{}])[0]
-            if not ii:
-                continue
-            if (ii.get("width") or 0) < min_width:
-                diag["rejected"].append(("small", p.get("title", "")[:40], ii.get("width")))
-                continue
-            meta = ii.get("extmetadata") or {}
-            lic = (meta.get("LicenseShortName") or {}).get("value", "")
-            if not _allowed(lic):
-                diag["rejected"].append(("licence", p.get("title", "")[:40], lic))
-                continue
-            import re
-            artist = re.sub(r"<[^>]+>", "", (meta.get("Artist") or {}).get("value", "")).strip()[:60]
-            out.append({
-                "url": ii.get("thumburl") or ii.get("url"),
-                "title": p.get("title", ""),
-                "artist": artist,
-                "licence": lic,
-                "credit": ("Wikimedia Commons" + (" — " + artist if artist else "") + " — " + lic),
-            })
-            if len(out) >= limit:
-                break
-        return out
-
-    base = {
-        "action": "query", "format": "json",
-        "prop": "imageinfo", "iiprop": "url|size|extmetadata",
-        "iiurlwidth": "1600",
-    }
-
-    # محاولات البحث العادي مع انتظار متزايد
-    for i in range(tries):
-        params = dict(base, generator="search",
-                      gsrsearch=f"filetype:bitmap {query}",
-                      gsrnamespace="6", gsrlimit=str(limit * 3))
-        try:
-            r = requests.get(API, params=params, headers=UA, timeout=45)
-            body = r.json()
-        except Exception as e:
-            diag["attempts"].append({"mode": "search", "exc": str(e)[:120]})
-            time.sleep(1.5 * (i + 1))
-            continue
-
-        err = (body.get("error") or {}).get("code")
-        pages = (body.get("query") or {}).get("pages") or {}
-        diag["attempts"].append({"mode": "search", "http": r.status_code,
-                                 "err": err, "raw": len(pages)})
-        if pages:
-            got = _collect(pages)
-            if got:
-                return got, diag
-        if err and "too-busy" in err:
-            time.sleep(1.5 * (i + 1))
-            continue
-        break
-
-    # بديل: البحث بالعنوان (prefixsearch) — مش بيستخدم محرك CirrusSearch
+def _call(params, diag, label):
+    p = dict(params, action="query", format="json",
+             prop="imageinfo", iiprop="url|size|extmetadata", iiurlwidth="1600")
     try:
-        params = dict(base, generator="prefixsearch",
-                      gpssearch=query, gpsnamespace="6",
-                      gpslimit=str(limit * 3))
-        r = requests.get(API, params=params, headers=UA, timeout=45)
+        r = requests.get(API, params=p, headers=UA, timeout=45)
         body = r.json()
-        pages = (body.get("query") or {}).get("pages") or {}
-        diag["attempts"].append({"mode": "prefix", "http": r.status_code,
-                                 "raw": len(pages)})
-        got = _collect(pages)
+    except Exception as e:
+        diag["attempts"].append({"mode": label, "exc": str(e)[:120]})
+        return {}
+    err = (body.get("error") or {}).get("code")
+    pages = (body.get("query") or {}).get("pages") or {}
+    diag["attempts"].append({"mode": label, "http": r.status_code,
+                             "err": err, "raw": len(pages)})
+    return pages
+
+
+def _collect(pages, limit, min_width, diag):
+    out = []
+    for p in pages.values():
+        ii = (p.get("imageinfo") or [{}])[0]
+        if not ii:
+            continue
+        if (ii.get("width") or 0) < min_width:
+            diag["rejected"].append(("small", p.get("title", "")[:40], ii.get("width")))
+            continue
+        meta = ii.get("extmetadata") or {}
+        lic = (meta.get("LicenseShortName") or {}).get("value", "")
+        if not _allowed(lic):
+            diag["rejected"].append(("licence", p.get("title", "")[:40], lic))
+            continue
+        artist = re.sub(r"<[^>]+>", " ", (meta.get("Artist") or {}).get("value", ""))
+        artist = re.sub(r"\s+", " ", artist).strip()[:60]
+        out.append({
+            "url": ii.get("thumburl") or ii.get("url"),
+            "title": p.get("title", ""),
+            "artist": artist,
+            "licence": lic,
+            "credit": "Wikimedia Commons" + (f" — {artist}" if artist else "") + f" — {lic}",
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search(query, limit=6, min_width=900, categories=None):
+    """بيرجّع (نتايج، تشخيص). categories: أسماء تصنيفات إضافية نجرّبها."""
+    diag = {"attempts": [], "rejected": []}
+    q = (query or "").strip()
+
+    # 1) التصنيفات — الأضمن
+    cats = list(categories or [])
+    cats.append(q)                       # "Damanhur"
+    first = q.split(",")[0].split(" in ")[0].strip()
+    if first and first not in cats:
+        cats.append(first)               # أول كلمة من الاستعلام
+    seen = set()
+    for c in cats:
+        c = c.strip()
+        if not c or c.lower() in seen:
+            continue
+        seen.add(c.lower())
+        title = c if c.lower().startswith("category:") else f"Category:{c}"
+        pages = _call({"generator": "categorymembers", "gcmtitle": title,
+                       "gcmtype": "file", "gcmlimit": str(limit * 4)},
+                      diag, f"category:{c[:24]}")
+        got = _collect(pages, limit, min_width, diag)
         if got:
             return got, diag
-    except Exception as e:
-        diag["attempts"].append({"mode": "prefix", "exc": str(e)[:120]})
+
+    # 2) prefixsearch — برضه من غير محرك البحث
+    pages = _call({"generator": "prefixsearch", "gpssearch": q,
+                   "gpsnamespace": "6", "gpslimit": str(limit * 4)},
+                  diag, "prefix")
+    got = _collect(pages, limit, min_width, diag)
+    if got:
+        return got, diag
+
+    # 3) البحث العادي — آخر حل، مع إعادة محاولة
+    for i in range(2):
+        pages = _call({"generator": "search", "gsrsearch": f"filetype:bitmap {q}",
+                       "gsrnamespace": "6", "gsrlimit": str(limit * 4)},
+                      diag, "search")
+        got = _collect(pages, limit, min_width, diag)
+        if got:
+            return got, diag
+        time.sleep(1.5 * (i + 1))
 
     return [], diag

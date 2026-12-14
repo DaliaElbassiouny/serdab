@@ -162,7 +162,8 @@ def archive(inp):
     q = inp.get("query") or inp.get("q")
     if not q:
         raise ValueError("archive needs a query")
-    hits, diag = commons.search(q, limit=int(inp.get("limit", 5)))
+    hits, diag = commons.search(q, limit=int(inp.get("limit", 5)),
+                                categories=inp.get("categories"))
     if not hits:
         return {"found": False, "query": q, "diag": diag}
     pick = hits[0]
