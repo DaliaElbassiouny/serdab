@@ -10,7 +10,7 @@ mode = "poster":
 """
 import os, json, subprocess, tempfile, base64, shutil
 import requests, runpod
-import arabic, commons
+import arabic, commons, episode as ep
 
 WORK = "/tmp/job"
 
@@ -184,6 +184,15 @@ def archive(inp):
     return res
 
 
+# ----------------------------------------------------------------- episode
+def episode(inp):
+    """الحلقة كاملة: صور ثابتة بحركة + صوت + كتابة عربي."""
+    out, info = ep.build(inp, fetch)
+    res = deliver(out, inp.get("upload_url"))
+    res.update(info)
+    return res
+
+
 def caption_only(inp):
     """كتابة عربي على خلفية شفافة — PNG جاهز للتركيب."""
     out = f"{WORK}/caption.png"
@@ -211,6 +220,8 @@ def handler(event):
             return assemble(inp)
         if mode == "poster":
             return poster(inp)
+        if mode == "episode":
+            return episode(inp)
         if mode == "archive":
             return archive(inp)
         if mode == "caption":
