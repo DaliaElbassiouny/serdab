@@ -27,8 +27,11 @@ def probe(path):
                     f'-of default=nw=1:nk=1 "{path}"'))
 
 
+UA = {"User-Agent": "SerdabBot/1.0 (+https://github.com/DaliaElbassiouny/serdab)"}
+
+
 def fetch(url, path):
-    with requests.get(url, stream=True, timeout=600) as r:
+    with requests.get(url, stream=True, timeout=600, headers=UA) as r:
         r.raise_for_status()
         with open(path, "wb") as f:
             for chunk in r.iter_content(1 << 20):
