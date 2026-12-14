@@ -10,6 +10,7 @@ mode = "poster":
 """
 import os, json, subprocess, tempfile, base64, shutil
 import requests, runpod
+import arabic, commons
 
 WORK = "/tmp/job"
 
@@ -123,14 +124,68 @@ def assemble(inp):
          f"amix=inputs={count}:duration=longest,volume={count}," \
          f"alimiter=limit=0.95[out]"
 
+    # الكتابة العربية: كل عنصر {t, dur, main, accent}
+    caps = inp.get("captions") or []
+    vmap, vfilters, extra_in = "0:v", [], ""
+    if caps:
+        prev = "[0:v]"
+        for k, c in enumerate(caps):
+            png = f"{WORK}/cap{k}.png"
+            arabic.caption_png(png, c.get("main", ""), c.get("accent"),
+                               size=int(c.get("size", 74)))
+            extra_in += f' -i "{png}"'
+            idx = n + 1 + len(segs) + k
+            t0 = float(c.get("t", 0)); t1 = t0 + float(c.get("dur", 3.5))
+            lbl = f"[cv{k}]"
+            vfilters.append(f"{prev}[{idx}:v]overlay=0:0:"
+                            f"enable='between(t,{t0:.2f},{t1:.2f})'{lbl}")
+            prev = lbl
+        vmap = prev.strip("[]")
+
     out = f"{WORK}/episode.webm"
-    sh(f'ffmpeg -y -v error {ins} -filter_complex "{fc}" '
-       f'-map 0:v -map "[out]" -c:v copy -c:a libopus -b:a 112k -shortest "{out}"')
+    vpart = (";" + ";".join(vfilters)) if vfilters else ""
+    vcodec = "-c:v libvpx-vp9 -crf 30 -b:v 0 -row-mt 1" if caps else "-c:v copy"
+    sh(f'ffmpeg -y -v error {ins}{extra_in} -filter_complex "{fc}{vpart}" '
+       f'-map "{vmap if caps else "0:v"}" -map "[out]" {vcodec} '
+       f'-c:a libopus -b:a 112k -shortest "{out}"')
 
     res = deliver(out, inp.get("upload_url"))
-    res.update({"video_duration": round(vdur, 2), "speech": round(speech, 2),
+    res.update({"captions": len(caps), "video_duration": round(vdur, 2), "speech": round(speech, 2),
                 "gap": round(gap, 3), "beats": n, "music_windows": len(segs)})
     return res
+
+
+
+# ----------------------------------------------------------------- archive
+def archive(inp):
+    """يدوّر على صورة حرة في Commons ويحطها في إطار مع كتابة عربي."""
+    q = inp.get("query") or inp.get("q")
+    if not q:
+        raise ValueError("archive needs a query")
+    hits = commons.search(q, limit=int(inp.get("limit", 5)))
+    if not hits:
+        return {"found": False, "query": q}
+    pick = hits[0]
+    raw = fetch(pick["url"], f"{WORK}/arch_src")
+    out = f"{WORK}/archive.jpg"
+    arabic.archive_card(raw, out,
+                        main=inp.get("main"),
+                        accent=inp.get("accent"),
+                        credit=pick["credit"])
+    res = deliver(out, inp.get("upload_url"))
+    res.update({"found": True, "query": q, "source": pick["title"],
+                "licence": pick["licence"], "artist": pick["artist"],
+                "credit": pick["credit"],
+                "alternatives": [h["title"] for h in hits[1:]]})
+    return res
+
+
+def caption_only(inp):
+    """كتابة عربي على خلفية شفافة — PNG جاهز للتركيب."""
+    out = f"{WORK}/caption.png"
+    arabic.caption_png(out, inp.get("main", ""), inp.get("accent"),
+                       size=int(inp.get("size", 74)))
+    return deliver(out, inp.get("upload_url"))
 
 
 # ------------------------------------------------------------------ poster
@@ -152,6 +207,10 @@ def handler(event):
             return assemble(inp)
         if mode == "poster":
             return poster(inp)
+        if mode == "archive":
+            return archive(inp)
+        if mode == "caption":
+            return caption_only(inp)
         return {"error": f"unknown mode: {mode}"}
     except Exception as e:
         return {"error": str(e)[:3000]}
