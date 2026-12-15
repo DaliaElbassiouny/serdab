@@ -28,6 +28,10 @@ def _dur(p):
 
 
 def build(inp, fetch):
+    # لو جايين لقطات متحركة نروح للمسار بتاعها
+    if inp.get("clips"):
+        return build_clips(inp, fetch)
+
     fps = int(inp.get("fps", 25))
     lead = float(inp.get("lead", 1.2))
     gap = float(inp.get("gap", 0.55))
@@ -124,3 +128,153 @@ def build(inp, fetch):
     return out, {"duration": round(total, 2), "shots": n_img,
                  "beats": nv, "captions": len(caps),
                  "per_shot": round(per, 2)}
+
+
+# ============================================================
+# مسار اللقطات المتحركة (webm من Wan) بدل الصور الثابتة
+# ============================================================
+#   clips:      [url, ...]   ٥٤ لقطة بالترتيب
+#   voices:     [url, ...]   ١٣ تعليق صوتي
+#   beat_shots: [3,3,...]    كام لقطة في كل مقطع — مجموعها = عدد اللقطات
+#
+# المبدأ: كل مقطع صوتي مربوط بلقطاته. لو الصوت أطول من لقطاته
+# نبطّأ اللقطات دي لوحدها (بحد أقصى ١.٦×) وإلا نثبّت آخر فريم.
+# كده الصوت والصورة مايفرقوش أبدًا، والفرق مابيتراكمش من مقطع للي بعده.
+
+MAX_SLOW = 1.6   # أقصى تبطيء مسموح بيه قبل ما يبان سلو موشن
+MIN_HOLD = 0.05
+
+
+def build_clips(inp, fetch):
+    fps  = int(inp.get("fps", 25))
+    lead = float(inp.get("lead", 1.2))
+    gap  = float(inp.get("gap", 0.55))
+    tail = float(inp.get("tail", 1.8))
+
+    clips = inp.get("clips") or []
+    vcs   = inp.get("voices") or []
+    if not clips:
+        raise ValueError("episode needs clips")
+    if not vcs:
+        raise ValueError("episode needs voices")
+
+    bs = inp.get("beat_shots") or []
+    if sum(bs) != len(clips):
+        # مفيش مابينج سليم — نوزّع بالتساوي
+        n = len(vcs)
+        base, rem = divmod(len(clips), n)
+        bs = [base + (1 if i < rem else 0) for i in range(n)]
+
+    # ---- تنزيل ----
+    cp = [fetch(u, f"{WORK}/clip{i:03d}.webm") for i, u in enumerate(clips)]
+    vp = [fetch(u, f"{WORK}/voc{i:02d}.mp3") for i, u in enumerate(vcs)]
+    vd = [_dur(p) for p in vp]
+
+    # ---- بناء كل مقطع على حدة ----
+    beat_files, beat_start, offs = [], [], []
+    t = 0.0
+    k = 0
+    for i, n_sh in enumerate(bs):
+        mine = cp[k:k + n_sh]
+        k += n_sh
+        if not mine:
+            continue
+        nat = sum(_dur(p) for p in mine)             # الطول الطبيعي للقطات
+        head = lead if i == 0 else 0.0
+        need = head + vd[i] + gap                    # الوقت اللي الصوت محتاجه
+
+        factor, hold = 1.0, 0.0
+        if need > nat:
+            factor = min(need / nat, MAX_SLOW)
+            if nat * factor < need - MIN_HOLD:
+                hold = need - nat * factor           # نثبّت آخر فريم للباقي
+        dur = max(nat * factor + hold, nat * factor)
+
+        ins, parts, cc = [], [], ""
+        for j, p in enumerate(mine):
+            ins.append(f'-i "{p}"')
+            parts.append(
+                f"[{j}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},"
+                f"setpts={factor:.5f}*PTS[v{j}]")
+            cc += f"[v{j}]"
+        fc = ";".join(parts) + ";" + cc + f"concat=n={len(mine)}:v=1:a=0[bv]"
+        if hold > 0.01:
+            fc += f";[bv]tpad=stop_mode=clone:stop_duration={hold:.3f}[bo]"
+            lblv = "[bo]"
+        else:
+            lblv = "[bv]"
+
+        bf = f"{WORK}/beat{i:02d}.mp4"
+        _sh(f'ffmpeg -y -v error {" ".join(ins)} -filter_complex "{fc}" '
+            f'-map "{lblv}" -c:v libx264 -preset veryfast -crf 21 '
+            f'-pix_fmt yuv420p -r {fps} -an "{bf}"')
+
+        real = _dur(bf)
+        beat_start.append(t)
+        offs.append(t + head)
+        beat_files.append(bf)
+        t += real
+
+    total = t + tail
+
+    # ---- الكتابة العربية ----
+    caps = []
+    for c in (inp.get("captions") or []):
+        if "t" in c:
+            t0 = float(c["t"])
+        else:
+            b = int(c.get("beat", 1)) - 1
+            if b < 0 or b >= len(offs):
+                continue
+            t0 = offs[b] + float(c.get("frac", 0.0)) * vd[b]
+        caps.append((t0, float(c.get("dur", 4.2)),
+                     c.get("main", ""), c.get("accent")))
+    caps.sort()
+    for idx, (_, _, main, accent) in enumerate(caps):
+        arabic.caption_png(f"{WORK}/cap{idx:02d}.png", main, accent,
+                           size=int(inp.get("cap_size", 76)))
+
+    # ---- لصق المقاطع (نسخ بدون إعادة ترميز) ----
+    lst = f"{WORK}/beats.txt"
+    with open(lst, "w") as f:
+        for bf in beat_files:
+            f.write(f"file '{bf}'\n")
+    raw = f"{WORK}/raw.mp4"
+    _sh(f'ffmpeg -y -v error -f concat -safe 0 -i "{lst}" -c copy "{raw}"')
+
+    # ---- حرق الكتابة ----
+    vid = raw
+    if caps:
+        capin = " ".join(f'-i "{WORK}/cap{idx:02d}.png"' for idx in range(len(caps)))
+        prev, vf = "[0:v]", []
+        for idx, (t0, cd, _, _) in enumerate(caps):
+            lbl = f"[c{idx}]"
+            vf.append(f"{prev}[{idx+1}:v]overlay=0:0:"
+                      f"enable='between(t,{t0:.2f},{t0+cd:.2f})'{lbl}")
+            prev = lbl
+        vid = f"{WORK}/caps.mp4"
+        _sh(f'ffmpeg -y -v error -i "{raw}" {capin} -filter_complex "{";".join(vf)}" '
+            f'-map "{prev}" -c:v libx264 -preset veryfast -crf 21 '
+            f'-pix_fmt yuv420p "{vid}"')
+
+    # ---- الصوت ----
+    ain = " ".join(f'-i "{p}"' for p in vp)
+    ap, lab = [], []
+    for i, o in enumerate(offs):
+        ms = int(o * 1000)
+        ap.append(f"[{i+1}:a]adelay={ms}|{ms},aresample=48000[a{i}]")
+        lab.append(f"[a{i}]")
+    nv = len(vp)
+    afc = (";".join(ap) + ";" + "".join(lab) +
+           f"amix=inputs={nv}:duration=longest,volume={nv},alimiter=limit=0.95[aout]")
+    out = f"{WORK}/episode.mp4"
+    _sh(f'ffmpeg -y -v error -i "{vid}" {ain} -filter_complex "{afc}" '
+        f'-map 0:v -map "[aout]" -c:v copy -c:a aac -b:a 160k '
+        f'-t {total:.3f} -movflags +faststart "{out}"')
+
+    return out, {"duration": round(total, 2), "shots": len(clips),
+                 "beats": nv, "captions": len(caps),
+                 "beat_starts": [round(x, 2) for x in beat_start],
+                 "voice_at": [round(x, 2) for x in offs],
+                 "source": "clips"}
