@@ -38,6 +38,17 @@ def fetch(url, path):
                 f.write(chunk)
     if os.path.getsize(path) == 0:
         raise RuntimeError(f"empty download: {url}")
+
+    # جوجل درايف بيرجّع صفحة HTML (تسجيل دخول / تحذير فيروسات) لما الملف
+    # مش متاح بالرابط. من غير الفحص ده بنحفظ HTML باسم .mp3 وبعدين
+    # بيقع في مكان تاني برسالة ملهاش علاقة.
+    with open(path, "rb") as f:
+        head = f.read(512).lstrip()[:200].lower()
+    if head.startswith(b"<!doctype html") or head.startswith(b"<html"):
+        raise RuntimeError(
+            "الملف اللي اتنزّل صفحة HTML مش ملف وسائط — غالبًا فولدر درايف "
+            "مش متاح بالرابط، فجوجل رجّع صفحة تسجيل دخول بدل الملف. "
+            f"({os.path.basename(path)})")
     return path
 
 
