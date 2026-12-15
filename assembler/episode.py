@@ -306,3 +306,57 @@ def build_clips(inp, fetch):
                  "beat_starts": [round(x, 2) for x in beat_start],
                  "voice_at": [round(x, 2) for x in offs],
                  "source": "clips"}
+
+
+# ============================================================
+# فحص الجودة — لوحة فريمات + قياس الصوت، عشان نراجع الحلقة
+# قبل النشر من غير ما ننزّلها كاملة
+# ============================================================
+def probe(inp, fetch):
+    url = inp.get("url")
+    if not url:
+        raise ValueError("probe needs url")
+    src = fetch(url, f"{WORK}/probe_in.mp4")
+    dur = _dur(src)
+
+    n    = int(inp.get("frames", 24))
+    cols = int(inp.get("cols", 6))
+    cw   = int(inp.get("cell_w", 320))
+    rows = (n + cols - 1) // cols
+    ch   = int(round(cw * 9 / 16 / 2) * 2)
+
+    # من وقت لوقت عشان ما ناخدش كله من أول الحلقة
+    t0 = float(inp.get("from", 0.0))
+    t1 = float(inp.get("to", dur))
+    span = max(t1 - t0, 0.1)
+    rate = n / span
+
+    grid = f"{WORK}/grid.jpg"
+    _sh(f'ffmpeg -y -v error -ss {t0:.2f} -t {span:.2f} -i "{src}" '
+        f'-vf "fps={rate:.6f},scale={cw}:{ch},tile={cols}x{rows}" '
+        f'-frames:v 1 -q:v {int(inp.get("q", 4))} "{grid}"')
+
+    # قياس الصوت كل فترة — عشان نشوف السكوت والكلام فين
+    levels = []
+    try:
+        wav = f"{WORK}/probe.wav"
+        _sh(f'ffmpeg -y -v error -i "{src}" -vn -ac 1 -ar 8000 '
+            f'-c:a pcm_s16le "{wav}"')
+        import wave as _w, array as _a, math as _m
+        with _w.open(wav) as w:
+            sr, nf = w.getframerate(), w.getnframes()
+            buf = _a.array("h")
+            buf.frombytes(w.readframes(nf))
+        step = int(inp.get("audio_step", 5))
+        for s in range(0, int(len(buf) / sr) + 1, step):
+            seg = buf[s * sr:(s + step) * sr]
+            if not len(seg):
+                break
+            rms = _m.sqrt(sum(x * x for x in seg) / len(seg))
+            levels.append({"t": s, "rms": int(rms)})
+    except Exception as e:
+        levels = [{"error": str(e)[:200]}]
+
+    return grid, {"duration": round(dur, 2), "frames": n,
+                  "grid": f"{cols}x{rows}", "from": t0, "to": round(t1, 2),
+                  "audio": levels}

@@ -231,6 +231,11 @@ def handler(event):
             return assemble(inp)
         if mode == "poster":
             return poster(inp)
+        if mode == "probe":
+            out, info = ep.probe(inp, fetch)
+            res = deliver(out, inp.get("upload_url"))
+            res.update(info)
+            return res
         if mode == "episode":
             return episode(inp)
         if mode == "archive":
