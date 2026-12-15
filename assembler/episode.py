@@ -24,7 +24,35 @@ def _sh(cmd):
 
 
 def _dur(p):
-    return float(_sh(f'ffprobe -v error -show_entries format=duration -of csv=p=0 "{p}"'))
+    """مدة الملف. ملفات webm من ComfyUI مابيبقاش فيها مدة في الهيدر
+    وffprobe بيرجّع N/A، فبنرجع نعد الباكتات ونقسم على الفريم ريت."""
+    for args in ('-show_entries format=duration',
+                 '-select_streams v:0 -show_entries stream=duration',
+                 '-select_streams a:0 -show_entries stream=duration'):
+        try:
+            v = _sh(f'ffprobe -v error {args} -of csv=p=0 "{p}"')
+            v = v.strip().strip(',').splitlines()[0].strip()
+            f = float(v)
+            if f > 0:
+                return f
+        except Exception:
+            pass
+    # عدّ الباكتات (من غير فك ترميز — سريع)
+    out = _sh(f'ffprobe -v error -select_streams v:0 -count_packets '
+              f'-show_entries stream=nb_read_packets,avg_frame_rate '
+              f'-of default=nw=1:nk=1 "{p}"')
+    vals = [x.strip() for x in out.splitlines() if x.strip()]
+    rate, nb = None, None
+    for v in vals:
+        if '/' in v:
+            a, b = v.split('/')
+            if float(b):
+                rate = float(a) / float(b)
+        elif v.isdigit():
+            nb = int(v)
+    if nb and rate and rate > 0:
+        return nb / rate
+    raise RuntimeError(f"مش عارف أقيس مدة {os.path.basename(p)} — ffprobe رجّع: {out!r}")
 
 
 def build(inp, fetch):
