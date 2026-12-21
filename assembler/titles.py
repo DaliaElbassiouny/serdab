@@ -1,0 +1,107 @@
+"""
+كتابة متحركة احترافية فوق الفيديو.
+
+كل عنصر: {type, t, dur, main, sub?, number?}
+  title  عنوان فصل كبير في النص
+  stat   رقم بيعدّ، ومعاه وصف (number + main)
+  place  مكان وتاريخ أو اسم شخص، تحت
+  quote  اقتباس بيظهر كلمة كلمة، و sub اسم صاحبه
+  source مصدر المقطع، صغير تحت
+
+الكتابة بتترسم في Chromium عشان العربي يطلع مظبوط، وكل فريم بيتحسب
+من وقته، فالحركة ثابتة ومابتتأثرش بسرعة الجهاز.
+"""
+import os, shutil, subprocess
+from playwright.sync_api import sync_playwright
+
+WORK = "/tmp/job"
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHROMIUM = os.environ.get("CHROMIUM", "/usr/bin/chromium")
+TYPES = {"title", "stat", "place", "quote", "source"}
+FPS = 25
+IN_SECONDS, OUT_SECONDS = 2.4, 0.5     # الحركة هنا بس، واللي بينهم صورة ثابتة
+
+
+def clean(items, total):
+    """يرتّب العناصر ويشيل اللي ناقص أو برّه الفيديو أو راكب على غيره."""
+    out, last = [], {}
+    for x in sorted(items or [], key=lambda i: float(i.get("t", 0))):
+        kind, main = x.get("type"), str(x.get("main") or "").strip()
+        if kind not in TYPES or not main:
+            continue
+        if kind == "stat" and not str(x.get("number") or "").strip():
+            continue
+        t = max(0.0, float(x.get("t", 0)))
+        dur = min(float(x.get("dur", 3.5)), total - t)
+        layer = "source" if kind == "source" else "main"
+        if dur < 1.2 or t < last.get(layer, 0):
+            continue
+        last[layer] = t + dur
+        out.append({"type": kind, "t": t, "dur": round(dur, 3), "main": main,
+                    "sub": str(x.get("sub") or "").strip(),
+                    "number": str(x.get("number") or "").strip()})
+    return out
+
+
+def draw(items):
+    """يرسم كل عنصر سلسلة PNG شفافة، ويرجّع ملف concat لكل واحد."""
+    lists = []
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=CHROMIUM,
+                              args=["--no-sandbox", "--allow-file-access-from-files"])
+        page = b.new_page(viewport={"width": 1280, "height": 720})
+        page.goto(f"file://{HERE}/titles.html")
+        for k, it in enumerate(items):
+            d = f"{WORK}/title{k:02d}"
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+            page.evaluate("i => setup(i)", it)
+            n = max(1, round(it["dur"] * FPS))
+            lst, f = [], 0
+            while f < n:
+                t = f / FPS
+                page.evaluate("t => frame(t)", t)
+                png = f"{d}/{f:04d}.png"
+                page.screenshot(path=png, omit_background=True)
+                hold_end = n - round(OUT_SECONDS * FPS)
+                step = hold_end - f if t >= IN_SECONDS and f < hold_end else 1
+                lst.append(f"file '{png}'\nduration {step / FPS:.4f}\n")
+                f += step
+            path = f"{WORK}/title{k:02d}.txt"
+            with open(path, "w") as fh:
+                fh.write("ffconcat version 1.0\n" + "".join(lst) + f"file '{png}'\n")
+            lists.append(path)
+        b.close()
+    return lists
+
+
+def burn(video, items, out, total):
+    """يحط الكتابة فوق الفيديو، والصوت بيتنقل زي ما هو."""
+    items = clean(items, total)
+    if not items:
+        return video, 0
+    ins, fc, prev = [], [], "[0:v]"
+    for k, (it, lst) in enumerate(zip(items, draw(items))):
+        ins += ["-f", "concat", "-safe", "0", "-i", lst]
+        fc.append(f"[{k+1}:v]fps={FPS},format=rgba,setpts=PTS-STARTPTS+{it['t']:.3f}/TB[t{k}]")
+        fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:"
+                  f"enable='between(t,{it['t']:.3f},{it['t'] + it['dur']:.3f})'[o{k}]")
+        prev = f"[o{k}]"
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, *ins,
+                        "-filter_complex", ";".join(fc), "-map", prev, "-map", "0:a?",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                        "-pix_fmt", "yuv420p", "-c:a", "copy",
+                        "-movflags", "+faststart", out], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr[-1500:])
+    return out, len(items)
+
+
+def text(inp, fetch, dur):
+    """mode = "text": {video_url, items, upload_url?}"""
+    src = fetch(inp["video_url"], f"{WORK}/src_video")
+    total = dur(src)
+    out, n = burn(src, inp.get("items"), f"{WORK}/titled.mp4", total)
+    if not n:
+        raise ValueError("مفيش كتابة صالحة تتحط على الفيديو")
+    return out, {"duration": round(total, 2), "titles": n}

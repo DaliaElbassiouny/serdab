@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Cairo;src:url("Cairo.ttf");font-weight:200 1000}
+*{box-sizing:border-box;margin:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:transparent;font-family:Cairo;color:#fbf7ef}
+#root{position:absolute;inset:0}
+.shade{position:absolute;inset:0}
+.box{position:absolute;right:88px;left:88px;text-shadow:0 2px 18px rgba(0,0,0,.45)}
+.line{overflow:hidden;padding:0 4px 10px}
+.line>span,.w{display:inline-block;will-change:transform}
+.rule{height:5px;background:#e9b44c;transform-origin:right center}
+/* عنوان فصل */
+.title .shade{background:radial-gradient(ellipse at 50% 50%,rgba(8,12,22,.72),rgba(8,12,22,.28))}
+.title .box{top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.title .main{text-wrap:balance;font-weight:900;font-size:96px;line-height:1.35}
+.title .sub{font-weight:500;font-size:36px;line-height:1.6;color:#f1dfb8}
+.title .rule{width:150px;margin:6px 0 14px;transform-origin:center}
+/* رقم بيعدّ */
+.stat .shade{background:linear-gradient(270deg,rgba(8,12,22,.8) 0,rgba(8,12,22,.45) 38%,transparent 66%)}
+.stat .box{top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+.stat .num{font-weight:900;font-size:176px;line-height:1.2;color:#e9b44c;font-variant-numeric:tabular-nums;direction:ltr}
+.stat .main{font-weight:700;font-size:46px;line-height:1.5;max-width:620px;text-wrap:balance}
+/* مكان وتاريخ أو اسم */
+.place .shade{background:linear-gradient(0deg,rgba(8,12,22,.78) 0,transparent 42%)}
+.place .box{bottom:64px;display:flex;gap:22px;align-items:stretch}
+.place .rule{width:6px;height:auto;transform-origin:center bottom}
+.place .main{font-weight:800;font-size:54px;line-height:1.4}
+.place .sub{font-weight:500;font-size:32px;line-height:1.5;color:#f1dfb8}
+/* اقتباس */
+.quote .shade{background:rgba(8,12,22,.66)}
+.quote .box{top:0;bottom:0;right:150px;left:150px;display:flex;flex-direction:column;justify-content:center}
+.quote .main{text-wrap:balance;font-weight:800;font-size:64px;line-height:1.55}
+.quote .sub{font-weight:500;font-size:32px;color:#e9b44c;margin-top:18px}
+/* مصدر المقطع */
+.source .box{bottom:26px;right:32px;left:32px;font-weight:600;font-size:21px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+</style></head><body><div id="root"></div>
+<script>
+const root=document.getElementById('root');
+const clamp=x=>Math.min(1,Math.max(0,x)), out=x=>1-Math.pow(1-clamp(x),4), inn=x=>Math.pow(clamp(x),3);
+const el=(c,t)=>{const e=document.createElement('div');e.className=c;if(t!=null)e.textContent=t;return e};
+const masked=(c,t)=>{const l=el('line '+c),s=document.createElement('span');s.textContent=t;l.append(s);return l};
+let it,num,parts;
+const fmt=(v,d)=>v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+async function setup(item){
+  it=item;root.className=item.type;root.innerHTML='';parts=[];
+  const box=el('box');root.append(el('shade'),box);
+  const add=(e,at,kind)=>{box.append(e);parts.push({e:kind==='mask'?e.firstChild:e,at,kind})};
+  if(item.type==='title'){add(masked('main',item.main),.1,'mask');add(el('rule'),.35,'x');if(item.sub)add(masked('sub',item.sub),.45,'mask')}
+  if(item.type==='stat'){num=el('num');add(num,0,'fade');add(masked('main',item.main),.35,'mask')}
+  if(item.type==='place'){add(el('rule'),0,'y');const t=el('txt');box.append(t);
+    const a=masked('main',item.main);t.append(a);parts.push({e:a.firstChild,at:.15,kind:'mask'});
+    if(item.sub){const b=masked('sub',item.sub);t.append(b);parts.push({e:b.firstChild,at:.3,kind:'mask'})}}
+  if(item.type==='quote'){const m=el('main');box.append(m);const ws=('«'+item.main+'»').split(/\s+/);
+    ws.forEach((w,i)=>{const s=document.createElement('span');s.className='w';s.textContent=w;m.append(s,' ');parts.push({e:s,at:.1+i*Math.min(.13,1.4/ws.length),kind:'rise'})});
+    if(item.sub)add(el('sub',item.sub),1.2,'fade')}
+  if(item.type==='source')add(el('src',item.main),0,'fade');
+  await document.fonts.load('900 90px Cairo','ا');await document.fonts.ready;
+  // النص الطويل بيصغر لحد ما يدخل في مكانه
+  const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main']}[item.type];
+  if(lim){const m=box.querySelector(lim[1]);let s=parseFloat(getComputedStyle(m).fontSize);
+    const lines=()=>Math.round((m.firstChild.getBoundingClientRect&&item.type!=='quote'?m.firstChild.getBoundingClientRect().height:m.getBoundingClientRect().height)/parseFloat(getComputedStyle(m).lineHeight));
+    while(s>30&&lines()>lim[0]){s-=2;m.style.fontSize=s+'px'}}
+}
+function frame(t){
+  const o=1-inn((t-(it.dur-.45))/.45);root.style.opacity=o;
+  root.querySelector('.shade').style.opacity=clamp(t/.4);
+  for(const p of parts){const k=out((t-p.at)/.7);
+    if(p.kind==='mask')p.e.style.transform=`translateY(${(1-k)*110}%)`;
+    if(p.kind==='x')p.e.style.transform=`scaleX(${k})`;
+    if(p.kind==='y')p.e.style.transform=`scaleY(${k})`;
+    if(p.kind==='rise'){p.e.style.transform=`translateY(${(1-k)*26}px)`;p.e.style.opacity=k}
+    if(p.kind==='fade')p.e.style.opacity=k}
+  if(it.type==='stat'){const m=/^(\D*)([\d.,]+)(.*)$/.exec(it.number);
+    if(m){const raw=m[2].replace(/,/g,''),d=(raw.split('.')[1]||'').length,v=+raw,yr=!m[2].includes(',')&&/^(1[89]|20)\d\d$/.test(raw);
+      const c=v*out(t/1.5);num.textContent=m[1]+(yr?Math.round(v-20*(1-out(t/1.5))):fmt(c,d))+m[3]}else num.textContent=it.number}
+}
+</script></body></html>

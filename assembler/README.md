@@ -30,6 +30,38 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 }}
 ```
 
+### `clip` — قص مقطع وتعديله
+```json
+{"input": {
+  "mode": "clip",
+  "url": "https://www.youtube.com/watch?v=...",
+  "start": 12, "end": 18,
+  "keep_audio": true,
+  "frame": "card",
+  "grade": true,
+  "zoom": true,
+  "source": "اسم القناة",
+  "titles": [],
+  "upload_url": "https://..."
+}}
+```
+أقصى طول ١٥ ثانية. `frame` يا `card` (إطار على خلفية مطموسة) يا `full`.
+
+### `text` — كتابة متحركة على فيديو جاهز
+```json
+{"input": {
+  "mode": "text",
+  "video_url": "https://.../episode.mp4",
+  "items": [
+    {"type": "title", "t": 0, "dur": 4, "main": "عنوان الفصل", "sub": "الفصل الأول"},
+    {"type": "stat",  "t": 9, "dur": 4, "number": "1,500", "main": "وصف الرقم"},
+    {"type": "place", "t": 20, "dur": 4, "main": "لشبونة", "sub": "١٩٩٧"},
+    {"type": "quote", "t": 30, "dur": 5, "main": "نص الاقتباس", "sub": "صاحبه"}
+  ],
+  "upload_url": "https://..."
+}}
+```
+
 ## ملاحظات
 - لو مفيش `upload_url` بيرجّع الملف base64 (لحد ٩ ميجا بس).
 - الفيديو مش بيتعاد ترميزه (`-c:v copy`) فالتركيب سريع وخفيف.
