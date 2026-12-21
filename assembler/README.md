@@ -66,4 +66,12 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 - لو مفيش `upload_url` بيرجّع الملف base64 (لحد ٩ ميجا بس).
 - الفيديو مش بيتعاد ترميزه (`-c:v copy`) فالتركيب سريع وخفيف.
 
+### `style` — شكل عرض وإفكت لأي فيديو (لحد 60 ثانية)
+```json
+{"input": {"mode": "style", "video_url": "https://...", "look": "polaroid", "enter": "slide",
+           "zoom": true, "keep_audio": true, "source": "", "titles": [], "upload_url": "https://..."}}
+```
+`video_b64` بدل `video_url` للملفات الصغيرة. الأشكال: full, card, cinema, tv, film, polaroid, duotone.
+الدخلات: none, fade, flash, slide. نفس القيم شغالة في `clip` (`frame` و `enter`).
+
 - البناء على RunPod: RunPod بيبني من `Dockerfile` اللي في أصل الـ repo. أي مكتبة جديدة تتضاف هناك.

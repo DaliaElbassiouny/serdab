@@ -12,6 +12,7 @@
 من وقته، فالحركة ثابتة ومابتتأثرش بسرعة الجهاز.
 """
 import os, shutil, subprocess
+from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
 
 WORK = "/tmp/job"
@@ -80,8 +81,11 @@ def burn(video, items, out, total):
     items = clean(items, total)
     if not items:
         return video, 0
+    # RunPod بيشغّل الـ handler جوه asyncio، و Playwright المتزامن بيرفض يشتغل هناك
+    with ThreadPoolExecutor(1) as pool:
+        lists = pool.submit(draw, items).result()
     ins, fc, prev = [], [], "[0:v]"
-    for k, (it, lst) in enumerate(zip(items, draw(items))):
+    for k, (it, lst) in enumerate(zip(items, lists)):
         ins += ["-f", "concat", "-safe", "0", "-i", lst]
         fc.append(f"[{k+1}:v]fps={FPS},format=rgba,setpts=PTS-STARTPTS+{it['t']:.3f}/TB[t{k}]")
         fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:"

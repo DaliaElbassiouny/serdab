@@ -10,7 +10,7 @@ mode = "poster":
 """
 import os, json, subprocess, tempfile, base64, shutil
 import requests, runpod
-import arabic, commons, clip, titles, episode as ep
+import arabic, commons, clip, looks, titles, episode as ep
 
 WORK = "/tmp/job"
 
@@ -240,6 +240,11 @@ def handler(event):
             return episode(inp)
         if mode == "clip":
             out, info = clip.cut(inp)
+            res = deliver(out, inp.get("upload_url"))
+            res.update(info)
+            return res
+        if mode == "style":
+            out, info = looks.style(inp, fetch, probe)
             res = deliver(out, inp.get("upload_url"))
             res.update(info)
             return res
