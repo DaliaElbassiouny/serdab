@@ -66,4 +66,4 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 - لو مفيش `upload_url` بيرجّع الملف base64 (لحد ٩ ميجا بس).
 - الفيديو مش بيتعاد ترميزه (`-c:v copy`) فالتركيب سريع وخفيف.
 
-- البناء على RunPod: Build Context = `assembler` و Dockerfile Path = `assembler/Dockerfile`.
+- البناء على RunPod: RunPod بيبني من `Dockerfile` اللي في أصل الـ repo. أي مكتبة جديدة تتضاف هناك.

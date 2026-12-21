@@ -3,15 +3,18 @@
 FROM python:3.11-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg curl ca-certificates \
+      ffmpeg curl ca-certificates chromium \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir runpod requests pillow opencv-python-headless numpy
+RUN pip install --no-cache-dir runpod requests pillow opencv-python-headless numpy \
+      "yt-dlp[default]" deno playwright
 
 WORKDIR /app
 RUN curl -sL -o /app/Cairo.ttf \
     "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt,wght%5D.ttf" \
  && python -c "from PIL import ImageFont; ImageFont.truetype('/app/Cairo.ttf', 40)"
 
-COPY assembler/handler.py assembler/poster.py assembler/arabic.py assembler/commons.py assembler/episode.py /app/
+COPY assembler/*.py assembler/titles.html /app/
+# لو في ملف ناقص البناء يقع هنا، مش العامل وهو شغال
+RUN python -c "import arabic, commons, clip, titles, episode" && chromium --version
 CMD ["python", "-u", "handler.py"]
