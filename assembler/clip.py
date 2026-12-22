@@ -11,8 +11,12 @@ source  اسم القناة صاحبة المقطع، بيتكتب صغير تح
 titles  كتابة متحركة، نفس عناصر titles.py، والوقت محسوب من أول المقطع
 """
 import glob
+import hashlib
 import json
+import os
 import subprocess
+import time
+import requests
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import download_range_func
 import looks
@@ -21,21 +25,50 @@ WORK = "/tmp/job"
 MAX_SECONDS = 60
 MAX_SPEECH_SECONDS = 600
 COMMONS = "https://upload.wikimedia.org/"
+COMMONS_CACHE = "/tmp/commons"
+COMMONS_MAX_BYTES = 450_000_000
 COMMONS_UA = "SeeraClips/1.0 (video assembler)"
 
 
+def commons_file(url):
+    """ملف Commons كامل بطلب واحد. بيفضل محفوظ عشان الخطوات اللي بعدها ماتنزّلوش تاني."""
+    os.makedirs(COMMONS_CACHE, exist_ok=True)
+    url = url.split("?")[0]
+    path = f"{COMMONS_CACHE}/{hashlib.sha1(url.encode()).hexdigest()}"
+    if os.path.exists(path):
+        os.utime(path)
+        return path
+    for old in sorted(glob.glob(f"{COMMONS_CACHE}/*"), key=os.path.getmtime)[:-3]:
+        os.remove(old)
+    for attempt in range(4):
+        with requests.get(url, headers={"User-Agent": COMMONS_UA}, stream=True, timeout=60) as r:
+            if r.status_code in (429, 503) and attempt < 3:
+                wait = r.headers.get("Retry-After", "")
+                time.sleep(min(int(wait) if wait.isdigit() else 10 * (attempt + 1), 60))
+                continue
+            if r.status_code != 200:
+                raise RuntimeError(f"Commons HTTP {r.status_code}: {r.text[:200]}")
+            if int(r.headers.get("Content-Length") or 0) > COMMONS_MAX_BYTES:
+                raise RuntimeError("Commons: الملف أكبر من المسموح")
+            with open(path + ".part", "wb") as f:
+                for block in r.iter_content(1 << 20):
+                    f.write(block)
+        os.replace(path + ".part", path)
+        return path
+
+
 def commons(url, start, seconds, height, audio_only):
-    """جزء من ملف على Wikimedia Commons. ffmpeg بيقرا الجزء ده بس من السيرفر."""
+    """جزء من ملف على Wikimedia Commons."""
     out = f"{WORK}/src.mkv"
     video = ["-vn"] if audio_only else ["-map", "0:v:0", "-map", "0:a:0?", "-vf",
                                         f"scale=-2:'min({height},trunc(ih/2)*2)'",
                                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
                                         "-pix_fmt", "yuv420p", "-threads", "2"]
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-user_agent", COMMONS_UA,
-                        "-ss", f"{start:.3f}", "-i", url, "-t", f"{seconds:.3f}", *video,
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}",
+                        "-i", commons_file(url), "-t", f"{seconds:.3f}", *video,
                         "-c:a", "aac", "-b:a", "160k", out], capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError("Commons: " + r.stderr.strip()[-400:])
+    if r.returncode or os.path.getsize(out) < 2000:
+        raise RuntimeError("Commons: المقطع طلع فاضي. " + r.stderr.strip()[-400:])
     return out
 
 
