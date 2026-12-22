@@ -31,10 +31,11 @@ COMMONS_MAX_BYTES = 450_000_000
 COMMONS_UA = "SeeraClips/1.0 ({}) python-requests/" + requests.__version__
 
 
-def commons_file(url):
+def commons_file(url, contact=None):
     """ملف Commons كامل بطلب واحد. بيفضل محفوظ عشان الخطوات اللي بعدها ماتنزّلوش تاني.
 
-    COMMONS_CONTACT في إعدادات RunPod: وسيلة تواصل بتطلبها سياسة Wikimedia في الـ User-Agent."""
+    contact: وسيلة تواصل بتطلبها سياسة Wikimedia في الـ User-Agent. COMMONS_CONTACT في إعدادات
+    RunPod ليه الأولوية لو موجود."""
     os.makedirs(COMMONS_CACHE, exist_ok=True)
     url = url.split("?")[0]
     path = f"{COMMONS_CACHE}/{hashlib.sha1(url.encode()).hexdigest()}"
@@ -43,7 +44,7 @@ def commons_file(url):
         return path
     for old in sorted(glob.glob(f"{COMMONS_CACHE}/*"), key=os.path.getmtime)[:-3]:
         os.remove(old)
-    agent = COMMONS_UA.format(re.sub(r"[^\w@.:/+-]", "", os.environ.get("COMMONS_CONTACT", "")) or "video assembler")
+    agent = COMMONS_UA.format(re.sub(r"[^\w@.:/+-]", "", os.environ.get("COMMONS_CONTACT") or contact or "") or "video assembler")
     for attempt in range(4):
         with requests.get(url, headers={"User-Agent": agent}, stream=True, timeout=60) as r:
             if r.status_code in (429, 503) and attempt < 3:
@@ -62,7 +63,7 @@ def commons_file(url):
         return path
 
 
-def commons(url, start, seconds, height, audio_only):
+def commons(url, start, seconds, height, audio_only, contact=None):
     """جزء من ملف على Wikimedia Commons."""
     out = f"{WORK}/src.mkv"
     video = ["-vn"] if audio_only else ["-map", "0:v:0", "-map", "0:a:0?", "-vf",
@@ -70,7 +71,7 @@ def commons(url, start, seconds, height, audio_only):
                                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
                                         "-pix_fmt", "yuv420p", "-threads", "2"]
     r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}",
-                        "-i", commons_file(url), "-t", f"{seconds:.3f}", *video,
+                        "-i", commons_file(url, contact), "-t", f"{seconds:.3f}", *video,
                         "-c:a", "aac", "-b:a", "160k", out], capture_output=True, text=True)
     if r.returncode or os.path.getsize(out) < 2000:
         raise RuntimeError("Commons: المقطع طلع فاضي. " + r.stderr.strip()[-400:])
@@ -87,7 +88,7 @@ def download(inp, height=1080, audio_only=False):
     if seconds > limit:
         raise ValueError(f"clip is longer than {limit} seconds")
     if inp["url"].startswith(COMMONS):
-        return commons(inp["url"], start, seconds, height, audio_only), seconds, {
+        return commons(inp["url"], start, seconds, height, audio_only, inp.get("contact")), seconds, {
             "source": inp["url"], "start": start, "end": end}
 
     opts = {
