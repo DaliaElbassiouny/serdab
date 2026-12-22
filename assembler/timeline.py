@@ -19,9 +19,10 @@ WORK = "/tmp/job"
 W, H, FPS, RATE = 1280, 720, 25, 48000
 # os.cpu_count() جوه الكونتينر بيرجّع أنوية السيرفر كله، و ffmpeg بيفتح threads على قدها والرام بتخلص
 CPUS = 2
-X264 = ["-c:v", "libx264", "-threads", str(CPUS), "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+X264 = ["-c:v", "libx264", "-threads", str(CPUS), "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+        "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 AFMT = f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
-FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+TAGS = "format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
 def ff(*args):
@@ -37,6 +38,25 @@ def drop(*paths):
     for p in paths:
         if os.path.exists(p):
             os.remove(p)
+
+
+def fit(path, zoom=1):
+    """مقاس واحد وتعريف ألوان واحد لكل المصادر. لو الألوان اتغيّرت في نص ملف واحد، ffmpeg بيعيد الفلتر من الأول والمشاهد بتضيع."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,height",
+                        "-of", "default=nw=1", path], capture_output=True, text=True).stdout
+    got = dict(x.split("=", 1) for x in r.split() if "=" in x)
+    space = got.get("color_space", "unknown")
+    known = {"bt709": "bt709", "bt470bg": "bt601", "smpte170m": "bt601"}
+    src = known.get(space) or ("auto" if space == "gbr" else "bt709" if int(got.get("height") or 0) >= 720 else "bt601")
+    return (f"scale={W*zoom}:{H*zoom}:force_original_aspect_ratio=increase:in_color_matrix={src}:out_color_matrix=bt709:out_range=tv,"
+            f"crop={W*zoom}:{H*zoom},setsar=1,{TAGS}")
+
+
+def whole(path, n):
+    """يقف هنا لو في فريمات ناقصة، بدل ما تطلع حلقة مشاهدها غلط."""
+    got = frames(path)
+    if got != n:
+        raise RuntimeError(f"{os.path.basename(path)} فيه {got} فريم والمفروض {n}")
 
 
 def frames(path):
@@ -69,14 +89,15 @@ def shot(job, fetch):
     out, n = f"{WORK}/s{job['k']:04d}.mp4", job["n"]
     if job["still"]:
         z = f"1+0.08*on/{n}" if job["i"] % 2 == 0 else f"1.08-0.08*on/{n}"
-        ff("-i", src, "-vf", f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2},"
-           f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1",
+        ff("-i", src, "-vf", f"{fit(src, 2)},"
+           f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1,{TAGS}",
            "-frames:v", n, "-an", *X264, out)
     else:
         # السرعة بتتظبط على مدة اللقطة عشان آخر صورة تفضل هي بداية اللي بعدها
         rate = f"N*{n / frames(src):.6f}/{FPS}/TB"
-        ff("-i", src, "-vf", f"{FIT},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2",
+        ff("-i", src, "-vf", f"{fit(src)},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2",
            "-frames:v", n, "-an", *X264, out)
+    whole(out, n)
     os.remove(src)
     return out
 
@@ -104,16 +125,18 @@ def splice(base, narration, inserts, total, out):
         # نص فريم لورا عشان التقريب مايفوّتش أول صورة
         parts.append(f"{WORK}/part{len(parts):03d}.mov")
         ff("-ss", f"{max(0, prev - 0.5) / FPS:.3f}", "-i", base, "-ss", f"{prev / FPS:.3f}", "-i", voice, "-map", "0:v", "-map", "1:a",
-           "-vf", f"setpts=N/{FPS}/TB", "-af", f"apad,atrim=0:{(last - prev) / FPS:.3f}",
+           "-vf", f"setpts=PTS-STARTPTS,fps={FPS}", "-af", f"apad,atrim=0:{(last - prev) / FPS:.3f}",
            "-frames:v", last - prev, *X264, *sound, parts[-1])
+        whole(parts[-1], last - prev)
         prev = last
         if i < len(inserts):
             c = inserts[i]
             parts.append(f"{WORK}/part{len(parts):03d}.mov")
-            ff("-i", c["path"], "-vf", f"{FIT},fps={FPS},tpad=stop_mode=clone:stop_duration=1,setpts=N/{FPS}/TB",
+            ff("-i", c["path"], "-vf", f"{fit(c['path'])},setpts=PTS-STARTPTS,fps={FPS},tpad=stop_mode=clone:stop_duration=1",
                "-af", f"loudnorm=I=-17:TP=-2,{AFMT},apad,atrim=0:{c['dur']:.3f},"
                       f"afade=t=in:d=0.15,afade=t=out:st={max(0, c['dur'] - 0.25):.3f}:d=0.25",
                "-map", "0:v:0", "-map", "0:a:0", "-frames:v", round(c["dur"] * FPS), *X264, *sound, parts[-1])
+            whole(parts[-1], round(c["dur"] * FPS))
     join(parts, out)
     drop(voice, *parts)
 
