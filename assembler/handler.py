@@ -250,6 +250,11 @@ def handler(event):
             res = deliver(out, inp.get("upload_url"))
             res.update(info)
             return res
+        if mode == "scan":
+            out, info = clip.scan(inp, probe)
+            res = deliver(out, inp.get("upload_url"))
+            res.update(info)
+            return res
         if mode == "audio":
             out, info = looks.audio(inp, fetch, probe)
             res = deliver(out, inp.get("upload_url"))

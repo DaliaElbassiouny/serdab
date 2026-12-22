@@ -177,3 +177,27 @@ def peek(inp):
                     "pad=640:360:(ow-iw)/2:(oh-ih)/2,tile=2x2",
                     "-frames:v", "1", "-q:v", "4", out], check=True)
     return out, info
+
+
+FONT = "/app/Cairo.ttf"
+
+
+def scan(inp, probe):
+    """mode = "scan": صورة واحدة للفيديو كله، وعلى كل لقطة الثانية بتاعتها، ومعاها أماكن القطعات. {url}"""
+    src = commons_file(inp["url"], inp.get("contact"))
+    seconds = probe(src)
+    n = min(100, max(12, int(seconds / 1.5)))
+    step, out = seconds / n, f"{WORK}/scan.jpg"
+    font = f"fontfile={FONT}:" if os.path.exists(FONT) else ""
+    text = (f"drawtext={font}text='%{{eif\\:t+{step / 2:.3f}\\:d}}':x=4:y=4:fontsize=22:"
+            "fontcolor=yellow:box=1:boxcolor=black@0.8:boxborderw=3")
+    r = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-nostats", "-threads", "2", "-i", src, "-an", "-filter_complex",
+                        f"[0:v]scale=240:136:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=240:136:(ow-iw)/2:(oh-ih)/2,setsar=1,split[a][b];"
+                        f"[a]trim=start={step / 2:.3f},setpts=PTS-STARTPTS,fps={1 / step:.6f}:round=up,{text},"
+                        f"tile=10x{-(-n // 10)}[v];[b]select='gt(scene,0.35)',showinfo[c]",
+                        "-map", "[v]", "-frames:v", "1", "-q:v", "4", out, "-map", "[c]", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    if r.returncode or not os.path.exists(out):
+        raise RuntimeError("scan: " + r.stderr.strip()[-600:])
+    cuts = [round(float(t), 2) for t in re.findall(r"pts_time:([\d.]+)", r.stderr)]
+    return out, {"duration": round(seconds, 2), "step": round(step, 2), "cuts": cuts[:400]}
