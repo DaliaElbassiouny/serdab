@@ -30,7 +30,7 @@ def ff(*args):
         cmd += ["-threads", str(CPUS), a] if a == "-i" else [a]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError(r.stderr[-1500:])
+        raise RuntimeError(r.stderr[-1500:].strip() or f"ffmpeg وقف فجأة (كود {r.returncode})، غالبًا الرام خلصت")
 
 
 def drop(*paths):
@@ -95,25 +95,34 @@ def shifted(items, inserts):
 
 
 def splice(base, narration, inserts, total, out):
-    ins, fc, order, prev = ["-i", base, "-i", narration], [], "", 0.0
-    pts = [c["t"] for c in inserts] + [total]
-    n = len(pts)
-    fc.append(f"[0:v]split={n}" + "".join(f"[b{i}]" for i in range(n)))
-    fc.append(f"[1:a]{AFMT},apad,atrim=0:{total:.3f},asplit={n}" + "".join(f"[n{i}]" for i in range(n)))
-    for i, p in enumerate(pts):
-        fc.append(f"[b{i}]trim={prev:.3f}:{p:.3f},setpts=PTS-STARTPTS[v{i}]")
-        fc.append(f"[n{i}]atrim={prev:.3f}:{p:.3f},asetpts=PTS-STARTPTS[a{i}]")
-        order += f"[v{i}][a{i}]"
+    """كل جزء بيتعمل لوحده وبعدين بيتلزقوا. فلتر واحد للحلقة كلها كان بيخلّص الرام في الحلقات الطويلة."""
+    voice, ends, parts = f"{WORK}/voice.wav", [c["t"] for c in inserts] + [total], []
+    ff("-i", narration, "-af", f"{AFMT},apad,atrim=0:{total:.3f}", "-c:a", "pcm_s16le", voice)
+    sound, prev = ["-c:a", "pcm_s16le", "-ar", RATE, "-ac", 2], 0
+    for i, end in enumerate(ends):
+        last = round(end * FPS)
+        # نص فريم لورا عشان التقريب مايفوّتش أول صورة
+        parts.append(f"{WORK}/part{len(parts):03d}.mov")
+        ff("-ss", f"{max(0, prev - 0.5) / FPS:.3f}", "-i", base, "-ss", f"{prev / FPS:.3f}", "-i", voice, "-map", "0:v", "-map", "1:a",
+           "-vf", f"setpts=N/{FPS}/TB", "-af", f"apad,atrim=0:{(last - prev) / FPS:.3f}",
+           "-frames:v", last - prev, *X264, *sound, parts[-1])
+        prev = last
         if i < len(inserts):
             c = inserts[i]
-            ins += ["-i", c["path"]]
-            fc.append(f"[{i+2}:v]{FIT},fps={FPS},trim=0:{c['dur']:.3f},setpts=PTS-STARTPTS[cv{i}]")
-            fc.append(f"[{i+2}:a]loudnorm=I=-17:TP=-2,{AFMT},apad,atrim=0:{c['dur']:.3f},"
-                      f"afade=t=in:d=0.15,afade=t=out:st={max(0, c['dur'] - 0.25):.3f}:d=0.25,asetpts=PTS-STARTPTS[ca{i}]")
-            order += f"[cv{i}][ca{i}]"
-        prev = p
-    fc.append(f"{order}concat=n={n + len(inserts)}:v=1:a=1[v][a]")
-    ff(*ins, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", *X264, "-c:a", "pcm_s16le", out)
+            parts.append(f"{WORK}/part{len(parts):03d}.mov")
+            ff("-i", c["path"], "-vf", f"{FIT},fps={FPS},tpad=stop_mode=clone:stop_duration=1,setpts=N/{FPS}/TB",
+               "-af", f"loudnorm=I=-17:TP=-2,{AFMT},apad,atrim=0:{c['dur']:.3f},"
+                      f"afade=t=in:d=0.15,afade=t=out:st={max(0, c['dur'] - 0.25):.3f}:d=0.25",
+               "-map", "0:v:0", "-map", "0:a:0", "-frames:v", round(c["dur"] * FPS), *X264, *sound, parts[-1])
+    join(parts, out)
+    drop(voice, *parts)
+
+
+def join(parts, out):
+    lst = f"{WORK}/join.txt"
+    with open(lst, "w") as f:
+        f.write("".join(f"file '{p}'\n" for p in parts))
+    ff("-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out)
 
 
 def mix(video, music, gain, total, out):

@@ -286,7 +286,7 @@ def handler(event):
             return caption_only(inp)
         return {"error": f"unknown mode: {mode}"}
     except Exception as e:
-        return {"error": str(e)[:3000]}
+        return {"error": (str(e) or repr(e))[:3000]}
     finally:
         shutil.rmtree(WORK, ignore_errors=True)
 

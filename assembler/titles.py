@@ -89,21 +89,41 @@ def burn(video, items, out, total):
     # RunPod بيشغّل الـ handler جوه asyncio، و Playwright المتزامن بيرفض يشتغل هناك
     with ThreadPoolExecutor(1) as pool:
         lists = pool.submit(draw, items).result()
-    ins, fc, prev = [], [], "[0:v]"
-    for k, (it, lst) in enumerate(zip(items, lists)):
-        ins += ["-f", "concat", "-safe", "0", "-i", lst]
-        fc.append(f"[{k+1}:v]fps={FPS},format=rgba,setpts=PTS-STARTPTS+{it['t']:.3f}/TB[t{k}]")
-        fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:"
-                  f"enable='between(t,{it['t']:.3f},{it['t'] + it['dur']:.3f})'[o{k}]")
-        prev = f"[o{k}]"
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_complex_threads", "2", "-i", video, *ins,
-                        "-filter_complex", ";".join(fc), "-map", prev, "-map", "0:a?",
-                        "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "19",
-                        "-pix_fmt", "yuv420p", "-c:a", "copy",
-                        "-movflags", "+faststart", out], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr[-1500:])
+    # كل كتابة في جزء لوحدها: ffmpeg بيقرا صور كل الكتابات من الأول، ومع حلقة طويلة الرام بتخلص
+    groups = []
+    for it, lst in sorted(zip(items, lists), key=lambda x: x[0]["t"]):
+        if groups and (total <= 120 or it["t"] < groups[-1]["end"] + 0.2):
+            groups[-1]["items"].append((it, lst))
+        else:
+            groups.append({"start": it["t"], "end": 0, "items": [(it, lst)]})
+        groups[-1]["end"] = max(groups[-1]["end"], it["t"] + it["dur"])
+    cuts = [0] + [round((a["end"] + b["start"]) / 2 * FPS) for a, b in zip(groups, groups[1:])] + [None]
+    parts = []
+    for g, first, last in zip(groups, cuts, cuts[1:]):
+        ins, fc, prev = [], ["[0:v]setpts=PTS-STARTPTS" + ("" if len(groups) == 1 else f",fps={FPS}") + "[base]"], "[base]"
+        for k, (it, lst) in enumerate(g["items"]):
+            t = it["t"] - first / FPS
+            ins += ["-f", "concat", "-safe", "0", "-i", lst]
+            fc.append(f"[{k+1}:v]fps={FPS},format=rgba,setpts=PTS-STARTPTS+{t:.3f}/TB[t{k}]")
+            fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:enable='between(t,{t:.3f},{t + it['dur']:.3f})'[o{k}]")
+            prev = f"[o{k}]"
+        parts.append(f"{out}.{len(parts):03d}.mp4")
+        run("-filter_complex_threads", "2", "-ss", f"{max(0, first - 0.5) / FPS:.3f}", "-i", video, *ins,
+            "-filter_complex", ";".join(fc), "-map", prev, *([] if last is None else ["-frames:v", str(last - first)]),
+            "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", parts[-1])
+    with open(f"{out}.txt", "w") as f:
+        f.write("".join(f"file '{p}'\n" for p in parts))
+    run("-f", "concat", "-safe", "0", "-i", f"{out}.txt", "-i", video, "-map", "0:v", "-map", "1:a?", "-c", "copy",
+        "-movflags", "+faststart", out)
+    for p in parts:
+        os.remove(p)
     return out, len(items)
+
+
+def run(*args):
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr[-1500:].strip() or f"ffmpeg وقف فجأة (كود {r.returncode})، غالبًا الرام خلصت")
 
 
 def text(inp, fetch, dur):
