@@ -16,5 +16,5 @@ RUN curl -sL -o /app/Cairo.ttf \
 
 COPY assembler/*.py assembler/titles.html /app/
 # لو في ملف ناقص البناء يقع هنا، مش العامل وهو شغال
-RUN python -c "import arabic, commons, clip, looks, titles, episode" && chromium --version
+RUN python -c "import arabic, commons, clip, looks, titles, timeline, episode" && chromium --version
 CMD ["python", "-u", "handler.py"]

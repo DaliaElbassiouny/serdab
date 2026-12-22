@@ -112,3 +112,43 @@ def text(inp, fetch, dur):
     if not n:
         raise ValueError("مفيش كتابة صالحة تتحط على الفيديو")
     return out, {"duration": round(total, 2), "titles": n}
+
+
+THUMB = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>
+@font-face{font-family:Cairo;src:url("Cairo.ttf");font-weight:200 1000}
+*{margin:0;box-sizing:border-box}body{width:1280px;height:720px;overflow:hidden;font-family:Cairo;background:#000}
+img{position:absolute;width:100%;height:100%;object-fit:cover}
+i{position:absolute;inset:0;background:linear-gradient(270deg,rgba(6,9,18,.88) 0,rgba(6,9,18,.5) 40%,transparent 68%)}
+div{position:absolute;right:56px;top:0;bottom:0;width:640px;display:flex;flex-direction:column;justify-content:center;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+b{font-weight:1000;line-height:1.3;color:#fff;text-wrap:balance}em{font-style:normal;font-weight:800;font-size:52px;line-height:1.5;color:#e9b44c}
+</style><img><i></i><div><em></em><b></b></div>"""
+
+
+def _thumb(image, main, sub, out):
+    page_file = f"{HERE}/thumb_page.html"
+    with open(page_file, "w") as f:
+        f.write(THUMB)
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=CHROMIUM, args=["--no-sandbox", "--allow-file-access-from-files"])
+        page = b.new_page(viewport={"width": 1280, "height": 720})
+        page.goto(f"file://{page_file}")
+        # الخط بيصغر لحد ما الكلام يدخل في ٣ سطور
+        page.evaluate("""async ([src, main, sub]) => {
+          await document.fonts.load('900 80px Cairo', 'س');
+          const img = document.querySelector('img'), t = document.querySelector('b'), e = document.querySelector('em');
+          img.src = src; await img.decode(); t.textContent = main; sub ? e.textContent = sub : e.remove();
+          let z = 132; do { t.style.fontSize = z + 'px'; z -= 4 } while (z > 56 && (t.offsetHeight > z * 1.3 * 3.4 || t.scrollWidth > 640));
+        }""", ["file://" + image, main, sub])
+        page.screenshot(path=out, type="jpeg", quality=92)
+        b.close()
+
+
+def thumb(inp, fetch):
+    """mode = "thumb": {image_url, main, sub?} صورة مصغرة 1280x720 بكتابة عربي."""
+    main = str(inp.get("main") or "").strip()
+    if not main:
+        raise ValueError("thumb needs main")
+    src, out = fetch(inp["image_url"], f"{WORK}/thumb_src"), f"{WORK}/thumb.jpg"
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(_thumb, src, main, str(inp.get("sub") or "").strip(), out).result()
+    return out, {"main": main}

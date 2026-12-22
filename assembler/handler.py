@@ -10,7 +10,7 @@ mode = "poster":
 """
 import os, json, subprocess, tempfile, base64, shutil
 import requests, runpod
-import arabic, commons, clip, looks, titles, episode as ep
+import arabic, commons, clip, looks, titles, timeline, episode as ep
 
 WORK = "/tmp/job"
 
@@ -262,6 +262,16 @@ def handler(event):
             return res
         if mode == "text":
             out, info = titles.text(inp, fetch, probe)
+            res = deliver(out, inp.get("upload_url"))
+            res.update(info)
+            return res
+        if mode == "timeline":
+            out, info = timeline.build(inp, fetch, probe)
+            res = deliver(out, inp.get("upload_url"))
+            res.update(info)
+            return res
+        if mode == "thumb":
+            out, info = titles.thumb(inp, fetch)
             res = deliver(out, inp.get("upload_url"))
             res.update(info)
             return res

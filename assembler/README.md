@@ -90,4 +90,20 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 نفس مدخلات `clip` (`url`, `start`, `end`) أو `style` (`video_url` / `video_b64`). سطور الترجمة بترجع
 في `titles` بنوع `sub`: `{"type": "sub", "t": 0.4, "dur": 2.1, "main": "..."}`.
 
+### `timeline` — المونتاج النهائي على توقيت التعليق
+```json
+{"input": {"mode": "timeline", "narration_url": "https://...",
+  "scenes": [{"start": 0, "urls": ["https://.../a.webm", "https://.../b.webm"]}, {"start": 6.1, "image_url": "https://..."}],
+  "inserts": [{"t": 42.5, "url": "https://.../clip.mp4"}],
+  "titles": [{"type": "place", "t": 3, "dur": 4, "main": "ماديرا", "sub": "١٩٨٥"}],
+  "music_url": "https://...", "music_gain": 0.35, "upload_url": "https://..."}}
+```
+كل الأوقات على توقيت التعليق نفسه. التعليق بيقف وقت كل مقطع في `inserts`، والكتابة بتتزق لوحدها.
+بيرجّع `qa` (المدة، مستوى الصوت، أماكن السواد والتجمد والسكوت) و `sheet` لوحة ٢٤ صورة base64.
+
+### `thumb` — صورة مصغرة بكتابة عربي
+```json
+{"input": {"mode": "thumb", "image_url": "https://...", "main": "العنوان", "sub": "سطر صغير"}}
+```
+
 - البناء على RunPod: RunPod بيبني من `Dockerfile` اللي في أصل الـ repo. أي مكتبة جديدة تتضاف هناك.

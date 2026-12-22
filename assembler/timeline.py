@@ -1,0 +1,169 @@
+"""
+المونتاج النهائي للحلقة على توقيت الصوت.
+
+mode = "timeline":
+  narration_url  التعليق الصوتي كامل
+  scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url}]
+  inserts  [{t, url}]  مقاطع حقيقية بصوتها. t على توقيت التعليق، والتعليق بيقف لحد ما المقطع يخلص
+  titles   كتابة متحركة (titles.py)، و t برضه على توقيت التعليق
+  music_url, music_gain   موسيقى بتوطى لوحدها تحت الكلام
+  upload_url
+
+البداية بتتحسب بالفريم من أول الحلقة، فالصورة مابتسبقش الصوت ولا بتتأخر عنه مهما الحلقة طولت.
+"""
+import base64, os, re, subprocess
+from concurrent.futures import ThreadPoolExecutor
+import titles
+
+WORK = "/tmp/job"
+W, H, FPS, RATE = 1280, 720, 25, 48000
+X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+AFMT = f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
+FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+
+
+def ff(*args):
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", *map(str, args)], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr[-1500:])
+
+
+def frames(path):
+    """عدد الفريمات. ملفات webm من ComfyUI مافيهاش مدة في الهيدر، فبنعد."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                        "stream=nb_read_packets", "-of", "csv=p=0", path], capture_output=True, text=True)
+    n = re.sub(r"\D", "", r.stdout)
+    if not n or int(n) < 1:
+        raise RuntimeError(f"اللقطة فاضية أو بايظة: {os.path.basename(path)}")
+    return int(n)
+
+
+def cut_points(scenes, total):
+    """كل لقطة بأول فريم وآخر فريم ليها على توقيت الحلقة، من غير فراغات."""
+    scenes = sorted(scenes, key=lambda s: float(s["start"]))
+    end_all, out = round(total * FPS), []
+    for i, s in enumerate(scenes):
+        a = 0 if i == 0 else round(float(s["start"]) * FPS)
+        b = round(float(scenes[i + 1]["start"]) * FPS) if i + 1 < len(scenes) else end_all
+        files = s.get("urls") or [s["image_url"]]
+        for k, u in enumerate(files):
+            f0, f1 = a + round((b - a) * k / len(files)), a + round((b - a) * (k + 1) / len(files))
+            if f1 > f0:
+                out.append({"url": u, "still": not s.get("urls"), "n": f1 - f0, "i": i})
+    return out
+
+
+def shot(job, fetch):
+    src = fetch(job["url"], f"{WORK}/in{job['k']:04d}")
+    out, n = f"{WORK}/s{job['k']:04d}.mp4", job["n"]
+    if job["still"]:
+        z = f"1+0.08*on/{n}" if job["i"] % 2 == 0 else f"1.08-0.08*on/{n}"
+        ff("-i", src, "-vf", f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2},"
+           f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1",
+           "-frames:v", n, "-an", *X264, out)
+    else:
+        # السرعة بتتظبط على مدة اللقطة عشان آخر صورة تفضل هي بداية اللي بعدها
+        rate = f"N*{n / frames(src):.6f}/{FPS}/TB"
+        ff("-i", src, "-vf", f"{FIT},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2",
+           "-frames:v", n, "-an", *X264, out)
+    os.remove(src)
+    return out
+
+
+def shifted(items, inserts):
+    """الكتابة بتتزق بعد كل مقطع اتحط قبلها، وبتتشال لو هتركب على مقطع."""
+    out = []
+    for x in items or []:
+        t = float(x.get("t", 0))
+        d = float(x.get("dur", 3.5))
+        nxt = [c["t"] - t for c in inserts if c["t"] > t]
+        if nxt and min(nxt) < d:
+            d = min(nxt) - 0.1
+        out.append({**x, "t": t + sum(c["dur"] for c in inserts if c["t"] <= t), "dur": d})
+    return out
+
+
+def splice(base, narration, inserts, total, out):
+    ins, fc, order, prev = ["-i", base, "-i", narration], [], "", 0.0
+    pts = [c["t"] for c in inserts] + [total]
+    n = len(pts)
+    fc.append(f"[0:v]split={n}" + "".join(f"[b{i}]" for i in range(n)))
+    fc.append(f"[1:a]{AFMT},apad,atrim=0:{total:.3f},asplit={n}" + "".join(f"[n{i}]" for i in range(n)))
+    for i, p in enumerate(pts):
+        fc.append(f"[b{i}]trim={prev:.3f}:{p:.3f},setpts=PTS-STARTPTS[v{i}]")
+        fc.append(f"[n{i}]atrim={prev:.3f}:{p:.3f},asetpts=PTS-STARTPTS[a{i}]")
+        order += f"[v{i}][a{i}]"
+        if i < len(inserts):
+            c = inserts[i]
+            ins += ["-i", c["path"]]
+            fc.append(f"[{i+2}:v]{FIT},fps={FPS},trim=0:{c['dur']:.3f},setpts=PTS-STARTPTS[cv{i}]")
+            fc.append(f"[{i+2}:a]loudnorm=I=-17:TP=-2,{AFMT},apad,atrim=0:{c['dur']:.3f},"
+                      f"afade=t=in:d=0.15,afade=t=out:st={max(0, c['dur'] - 0.25):.3f}:d=0.25,asetpts=PTS-STARTPTS[ca{i}]")
+            order += f"[cv{i}][ca{i}]"
+        prev = p
+    fc.append(f"{order}concat=n={n + len(inserts)}:v=1:a=1[v][a]")
+    ff(*ins, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", *X264, "-c:a", "pcm_s16le", out)
+
+
+def mix(video, music, gain, total, out):
+    """موسيقى تحت الكلام، والصوت كله على مستوى يوتيوب."""
+    end = f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample={RATE}[out]"
+    if music:
+        ins = ["-i", video, "-stream_loop", "-1", "-i", music]
+        fc = (f"[0:a]{AFMT},asplit[voice][key];"
+              f"[1:a]{AFMT},volume={gain},atrim=0:{total:.3f},afade=t=in:d=1,afade=t=out:st={max(0, total - 3):.3f}:d=3[m];"
+              f"[m][key]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[low];"
+              f"[voice][low]amix=inputs=2:duration=first:normalize=0,{end}")
+    else:
+        ins, fc = ["-i", video], f"[0:a]{AFMT},{end}"
+    ff(*ins, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+       "-movflags", "+faststart", out)
+
+
+def check(path, total, dur):
+    """فحص آلي: المدة، سواد، تجمّد، سكوت، مستوى الصوت، ولوحة صور للمراجعة."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.6,freezedetect=n=0.001:d=4",
+                        "-af", "silencedetect=n=-45dB:d=2.5,ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
+    near = lambda key: [round(float(x), 1) for x in re.findall(key + r"\s*:?\s*([\d.]+)", r)]
+    loud = re.findall(r"I:\s+(-?[\d.]+) LUFS", r)
+    grid = f"{WORK}/grid.jpg"
+    ff("-i", path, "-vf", f"fps={24 / total:.6f},scale=320:180,tile=6x4", "-frames:v", 1, "-q:v", 5, grid)
+    with open(grid, "rb") as f:
+        sheet = base64.b64encode(f.read()).decode()
+    return {"expected": round(total, 2), "actual": round(dur(path), 2), "lufs": float(loud[-1]) if loud else None,
+            "black_at": near("black_start"), "frozen_at": near("freeze_start"), "silent_at": near("silence_start")}, sheet
+
+
+def build(inp, fetch, dur):
+    if not inp.get("scenes"):
+        raise ValueError("timeline needs scenes")
+    voice = fetch(inp["narration_url"], f"{WORK}/narration")
+    total = round((dur(voice) + 0.6) * FPS) / FPS
+    shots = cut_points(inp["scenes"], total)
+    for k, s in enumerate(shots):
+        s["k"] = k
+    with ThreadPoolExecutor(max(2, (os.cpu_count() or 2) // 2)) as pool:
+        parts = list(pool.map(lambda s: shot(s, fetch), shots))
+    with open(f"{WORK}/shots.txt", "w") as f:
+        f.write("".join(f"file '{p}'\n" for p in parts))
+    base = f"{WORK}/base.mp4"
+    ff("-f", "concat", "-safe", "0", "-i", f"{WORK}/shots.txt", "-c", "copy", base)
+
+    inserts = []
+    for i, c in enumerate(sorted(inp.get("inserts") or [], key=lambda x: float(x["t"]))):
+        p = fetch(c["url"], f"{WORK}/clip{i:02d}")
+        t = min(max(round(float(c["t"]) * FPS) / FPS, 0.4), total - 0.4)
+        inserts.append({"t": t, "path": p, "dur": int(dur(p) * FPS) / FPS})
+    if any(b["t"] - a["t"] < 0.4 for a, b in zip(inserts, inserts[1:])):
+        raise ValueError("مقطعين في نفس المكان من التعليق")
+    cut = f"{WORK}/cut.mov"
+    splice(base, voice, inserts, total, cut)
+    full = total + sum(c["dur"] for c in inserts)
+
+    mixed = f"{WORK}/mixed.mp4"
+    music = fetch(inp["music_url"], f"{WORK}/music") if inp.get("music_url") else None
+    mix(cut, music, float(inp.get("music_gain", 0.35)), full, mixed)
+    out, n = titles.burn(mixed, shifted(inp.get("titles"), inserts), f"{WORK}/episode.mp4", full)
+    qa, sheet = check(out, full, dur)
+    return out, {"duration": round(full, 2), "shots": len(shots), "clips": len(inserts), "titles": n, "qa": qa, "sheet": sheet,
+                 "clip_times": [round(c["t"] + sum(x["dur"] for x in inserts[:i]), 2) for i, c in enumerate(inserts)]}
