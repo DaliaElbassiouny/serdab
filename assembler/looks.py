@@ -202,12 +202,12 @@ def audio(inp, fetch, probe):
     info = {}
     if inp.get("url"):
         import clip
-        src, seconds, info = clip.download(inp)
+        src, seconds, info = clip.download(inp, audio_only=True)
     else:
         src, seconds = load(inp, fetch, probe)
     out = f"{WORK}/speech.mp3"
     run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vn", "-t", f"{seconds:.3f}",
-         "-ac", "1", "-ar", "44100", "-b:a", "96k", out])
+         "-ac", "1", "-ar", "44100", "-b:a", "48k" if seconds > 120 else "96k", out])
     return out, {**info, "duration": round(seconds, 2)}
 
 

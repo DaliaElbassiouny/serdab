@@ -19,16 +19,38 @@ import looks
 
 WORK = "/tmp/job"
 MAX_SECONDS = 60
+MAX_SPEECH_SECONDS = 600
+COMMONS = "https://upload.wikimedia.org/"
+COMMONS_UA = "SeeraClips/1.0 (video assembler)"
 
 
-def download(inp, height=1080):
+def commons(url, start, seconds, height, audio_only):
+    """جزء من ملف على Wikimedia Commons. ffmpeg بيقرا الجزء ده بس من السيرفر."""
+    out = f"{WORK}/src.mkv"
+    video = ["-vn"] if audio_only else ["-map", "0:v:0", "-map", "0:a:0?", "-vf",
+                                        f"scale=-2:'min({height},trunc(ih/2)*2)'",
+                                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+                                        "-pix_fmt", "yuv420p", "-threads", "2"]
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-user_agent", COMMONS_UA,
+                        "-ss", f"{start:.3f}", "-i", url, "-t", f"{seconds:.3f}", *video,
+                        "-c:a", "aac", "-b:a", "160k", out], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("Commons: " + r.stderr.strip()[-400:])
+    return out
+
+
+def download(inp, height=1080, audio_only=False):
     """ينزّل الجزء المطلوب بس، ويرجّع الملف وطوله وبيانات الفيديو."""
     start, end = float(inp["start"]), float(inp["end"])
     if start < 0 or end <= start:
         raise ValueError("clip needs 0 <= start < end")
     seconds = end - start
-    if seconds > MAX_SECONDS:
-        raise ValueError(f"clip is longer than {MAX_SECONDS} seconds")
+    limit = MAX_SPEECH_SECONDS if audio_only else MAX_SECONDS
+    if seconds > limit:
+        raise ValueError(f"clip is longer than {limit} seconds")
+    if inp["url"].startswith(COMMONS):
+        return commons(inp["url"], start, seconds, height, audio_only), seconds, {
+            "source": inp["url"], "start": start, "end": end}
 
     opts = {
         "format": f"bv*[height<={height}]+ba/b[height<={height}]/b",
