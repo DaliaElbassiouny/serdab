@@ -3,7 +3,7 @@
 
 mode = "timeline":
   narration_url  التعليق الصوتي كامل
-  scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url}]
+  scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url}]، ومعاها trim لو عايزين أول المقطع بس من غير تسريع
   inserts  [{t, url}]  مقاطع حقيقية بصوتها. t على توقيت التعليق، والتعليق بيقف لحد ما المقطع يخلص
   titles   كتابة متحركة (titles.py)، و t برضه على توقيت التعليق
   music_url, music_gain   موسيقى بتوطى لوحدها تحت الكلام
@@ -80,7 +80,7 @@ def cut_points(scenes, total):
         for k, u in enumerate(files):
             f0, f1 = a + round((b - a) * k / len(files)), a + round((b - a) * (k + 1) / len(files))
             if f1 > f0:
-                out.append({"url": u, "still": not s.get("urls"), "n": f1 - f0, "i": i})
+                out.append({"url": u, "still": not s.get("urls"), "trim": bool(s.get("trim")), "n": f1 - f0, "i": i})
     return out
 
 
@@ -94,7 +94,8 @@ def shot(job, fetch):
            "-frames:v", n, "-an", *X264, out)
     else:
         # السرعة بتتظبط على مدة اللقطة عشان آخر صورة تفضل هي بداية اللي بعدها
-        rate = f"N*{n / frames(src):.6f}/{FPS}/TB"
+        # أما trim فبياخد أول المقطع بسرعته الطبيعية ويسيب الباقي
+        rate = "PTS-STARTPTS" if job.get("trim") else f"N*{n / frames(src):.6f}/{FPS}/TB"
         ff("-i", src, "-vf", f"{fit(src)},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2",
            "-frames:v", n, "-an", *X264, out)
     whole(out, n)
