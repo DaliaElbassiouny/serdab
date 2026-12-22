@@ -37,6 +37,9 @@ html,body{width:1280px;height:720px;overflow:hidden;background:transparent;font-
 /* سطر ترجمة */
 .sub .box{bottom:58px;right:120px;left:120px;display:flex;justify-content:center;text-shadow:none}
 .sub .main{font-weight:700;font-size:40px;line-height:1.5;text-align:center;text-wrap:balance;padding:6px 26px 10px;border-radius:10px;background:rgba(8,12,22,.74)}
+/* إيموجي */
+.emoji .shade{display:none}
+.emoji .em{position:absolute;width:260px;height:260px;margin:-130px 0 0 -130px;display:flex;align-items:center;justify-content:center;font:150px/1 "Noto Color Emoji";filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
 </style></head><body><div id="root"></div>
 <script>
 const root=document.getElementById('root');
@@ -59,6 +62,7 @@ async function setup(item){
     if(item.sub)add(el('sub',item.sub),1.2,'fade')}
   if(item.type==='sub')add(el('main',item.main),0,'cut');
   if(item.type==='source')add(el('src',item.main),0,'fade');
+  if(item.type==='emoji'){const e=el('em',item.main);e.style.left=Math.min(.9,Math.max(.1,item.x))*1280+'px';e.style.top=Math.min(.74,Math.max(.17,item.y))*720+'px';root.append(e)}
   await document.fonts.load('900 90px Cairo','ا');await document.fonts.ready;
   // النص الطويل بيصغر لحد ما يدخل في مكانه
   const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main'],sub:[2,'.main']}[item.type];
@@ -68,6 +72,11 @@ async function setup(item){
 }
 function frame(t){
   if(it.type==='sub'){root.style.opacity=Math.min(clamp((t+.04)/.16),clamp((it.dur-t)/.12));return}
+  if(it.type==='emoji'){
+    // نطّة دخول بتعدّي حجمها وترجع، وبعدها عوم وميل خفيف، وخروج سريع
+    const p=clamp(t/.42),b=p-1,pop=1+2.7*b*b*b+1.7*b*b,q=clamp((it.dur-t)/.2);
+    root.style.opacity=clamp(t/.08);
+    root.querySelector('.em').style.transform=`translateY(${-10*Math.sin(t*3.2)}px) rotate(${9*Math.sin(t*4.6)*(1+2*(1-p))}deg) scale(${Math.max(.001,pop*q)})`;return}
   const o=1-inn((t-(it.dur-.45))/.45);root.style.opacity=o;
   root.querySelector('.shade').style.opacity=clamp(t/.4);
   for(const p of parts){const k=out((t-p.at)/.7);

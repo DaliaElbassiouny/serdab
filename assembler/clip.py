@@ -1,11 +1,12 @@
 """
 mode = "clip": يقص جزء قصير من فيديو، يعدّله، ويرفعه.
-  {url, start, end, upload_url?, keep_audio?, frame?, enter?, grade?, zoom?, source?, titles?}
+  {url, start, end, upload_url?, keep_audio?, frame?, enter?, grade?, zoom?, source?, titles?, hits?}
 
 frame   شكل العرض، من LOOKS في looks.py. "card" إطار بيفرّق المقطع عن مشاهد الـAI
 enter   دخلة المقطع، من ENTERS في looks.py
 grade   true يقرّب ألوان المقطع من جو الحلقة
 zoom    true زووم هادي طول المقطع
+hits    زووم وهزة وومضة على لحظات معينة، من looks.py
 source  اسم القناة صاحبة المقطع، بيتكتب صغير تحت
 titles  كتابة متحركة، نفس عناصر titles.py، والوقت محسوب من أول المقطع
 """
@@ -50,6 +51,7 @@ def download(inp, height=1080):
 
 def cut(inp):
     looks.pick(inp)     # يقف هنا لو الشكل غلط، قبل التحميل
+    looks.clean_hits(inp.get("hits"), MAX_SECONDS)
     src, seconds, info = download(inp)
     out = looks.render(src, f"{WORK}/clip.mp4", inp, seconds)
     out, n = looks.finish(out, inp, seconds)

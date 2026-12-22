@@ -3,7 +3,7 @@
 FROM python:3.11-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg curl ca-certificates chromium \
+      ffmpeg curl ca-certificates chromium fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir runpod requests pillow opencv-python-headless numpy \

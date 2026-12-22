@@ -8,6 +8,7 @@
   quote  اقتباس بيظهر كلمة كلمة، و sub اسم صاحبه
   source مصدر المقطع، صغير تحت
   sub    سطر ترجمة، تحت في النص
+  emoji  إيموجي متحرك (main)، و x و y مكانه من 0 لـ 1
 
 الكتابة بتترسم في Chromium عشان العربي يطلع مظبوط، وكل فريم بيتحسب
 من وقته، فالحركة ثابتة ومابتتأثرش بسرعة الجهاز.
@@ -19,7 +20,7 @@ from playwright.sync_api import sync_playwright
 WORK = "/tmp/job"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHROMIUM = os.environ.get("CHROMIUM", "/usr/bin/chromium")
-TYPES = {"title", "stat", "place", "quote", "source", "sub"}
+TYPES = {"title", "stat", "place", "quote", "source", "sub", "emoji"}
 FPS = 25
 IN_SECONDS, OUT_SECONDS = 2.4, 0.5     # الحركة هنا بس، واللي بينهم صورة ثابتة
 SUB_IN, SUB_OUT = 0.16, 0.12           # الترجمة لازم تظهر وتختفي بسرعة
@@ -36,12 +37,13 @@ def clean(items, total):
             continue
         t = max(0.0, float(x.get("t", 0)))
         dur = min(float(x.get("dur", 3.5)), total - t)
-        layer = kind if kind in ("source", "sub") else "main"
-        if dur < (0.4 if kind == "sub" else 1.2) or t < last.get(layer, 0):
+        layer = kind if kind in ("source", "sub", "emoji") else "main"
+        if dur < {"sub": 0.4, "emoji": 0.8}.get(kind, 1.2) or t < last.get(layer, 0):
             continue
         last[layer] = t + dur
         out.append({"type": kind, "t": t, "dur": round(dur, 3), "main": main,
                     "sub": str(x.get("sub") or "").strip(),
+                    "x": float(x.get("x", 0.85)), "y": float(x.get("y", 0.25)),
                     "number": str(x.get("number") or "").strip()})
     return out
 
@@ -60,7 +62,7 @@ def draw(items):
             os.makedirs(d)
             page.evaluate("i => setup(i)", it)
             n = max(1, round(it["dur"] * FPS))
-            t_in, t_out = (SUB_IN, SUB_OUT) if it["type"] == "sub" else (IN_SECONDS, OUT_SECONDS)
+            t_in, t_out = {"sub": (SUB_IN, SUB_OUT), "emoji": (it["dur"], 0)}.get(it["type"], (IN_SECONDS, OUT_SECONDS))
             lst, f = [], 0
             while f < n:
                 t = f / FPS

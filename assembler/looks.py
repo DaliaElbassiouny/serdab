@@ -11,6 +11,11 @@ look    full     مالي الشاشة من غير إطار
         polaroid صورة متعلقة على مكتب، مايلة وبتتحرك بهدوء
         duotone  لونين بس: كحلي ودهبي
 enter   none | fade | flash | slide  دخلة المقطع
+hits    حركات على لحظات معينة: [{t, dur?, kind, x?, y?, amount?}] والوقت من أول المقطع
+        in     تقريب سريع على نقطة (x, y من 0 لـ 1) ويثبت لحد ما dur تخلص
+        out    يبدأ قريب ويبعد بهدوء
+        shake  هزة قصيرة
+        flash  ومضة بيضا
 """
 import base64, os, subprocess
 
@@ -19,6 +24,7 @@ W, H, FPS = 1280, 720, 25
 MAX_SECONDS = 60
 LOOKS = ("full", "card", "cinema", "tv", "film", "polaroid", "duotone")
 ENTERS = ("none", "fade", "flash", "slide")
+HITS = {"in": (1.6, 0.35), "out": (1.6, 0.35), "shake": (0.5, 0.06), "flash": (0.3, 0)}     # المدة والقوة
 GRADE = "eq=contrast=1.07:saturation=0.88:brightness=-0.015,colorbalance=rs=0.03:bs=-0.03:bh=-0.04,"
 FILL = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
 
@@ -45,12 +51,66 @@ def zoom(seconds, amount=0.05):
             f"y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS}")
 
 
+def clean_hits(items, seconds):
+    """يرتّب الحركات ويشيل اللي برّه المقطع أو راكبة على اللي قبلها."""
+    out, last = [], -1.0
+    for h in sorted(items or [], key=lambda i: float(i.get("t", 0))):
+        kind = h.get("kind")
+        if kind not in HITS:
+            raise ValueError(f"unknown hit: {kind}")
+        dur, amount = HITS[kind]
+        t = max(0.0, float(h.get("t", 0)))
+        dur = min(float(h.get("dur") or dur), seconds - t)
+        if dur < 0.25 or t < last:
+            continue
+        last = t + dur
+        out.append({"kind": kind, "t": t, "end": t + dur, "dur": dur,
+                    "amount": min(0.8, max(0.0, float(h.get("amount") or amount))),
+                    "x": min(1.0, max(0.0, float(h.get("x", 0.5)))),
+                    "y": min(1.0, max(0.0, float(h.get("y", 0.4))))})
+    return out
+
+
+def moves(hits):
+    """فلتر الحركات، بيتحط على الفيديو نفسه قبل الإطار والترجمة."""
+    if not hits:
+        return ""
+    T = f"(on/{FPS})"
+    ease = lambda p: f"(1-pow(1-clip({p},0,1),3))"
+    z, x, y, light = "1", "0.5", "0.5", []
+    for h in hits:
+        a, b, k, d = h["t"], h["end"], h["amount"], h["dur"]
+        on = f"between({T},{a:.3f},{b:.3f})"
+        fx, fy = f'{h["x"]:.3f}', f'{h["y"]:.3f}'
+        if h["kind"] == "in":
+            z += f"+{on}*{k}*" + ease(f"({T}-{a:.3f})/0.28") + "*" + ease(f"({b:.3f}-{T})/0.22")
+        elif h["kind"] == "out":
+            z += f"+{on}*{k}*(1-" + ease(f"({T}-{a:.3f})/{d:.3f}") + ")"
+        elif h["kind"] == "shake":
+            fade = f"({b:.3f}-{T})/{d:.3f}"
+            z += f"+{on}*{k}*clip({fade}*3,0,1)"
+            fx, fy = f"(0.5+0.5*sin({T}*71)*{fade})", f"(0.5+0.5*sin({T}*57)*{fade})"
+        else:
+            light.append(f"0.6*between(t,{a:.3f},{b:.3f})*({b:.3f}-t)/{d:.3f}")
+            continue
+        x, y = f"if({on},{fx},{x})", f"if({on},{fy},{y})"
+    fc = ""
+    if z != "1":
+        # x و y نقطة في الصورة، والقص بيتوسّط عليها من غير ما يخرج برّه
+        fc += (f"scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},setsar=1,"
+               f"zoompan=z='{z}':x='clip(iw*({x})-iw/zoom/2,0,iw-iw/zoom)':"
+               f"y='clip(ih*({y})-ih/zoom/2,0,ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},")
+    if light:
+        fc += "eq=brightness='" + "+".join(light) + "':eval=frame,"
+    return fc
+
+
 def graph(inp, seconds):
     """filter_complex كامل من [0:v] لـ [v]."""
     look, enter = pick(inp)
     grade = GRADE if inp.get("grade") else ""
     zoomed = zoom(seconds) if inp.get("zoom") else ""
-    head = f"[0:v]fps={FPS},"
+    head = f"[0:v]fps={FPS}," + moves(clean_hits(inp.get("hits"), seconds))
 
     if look in ("card", "polaroid"):
         w, h = (1000, 562) if look == "card" else (820, 462)
