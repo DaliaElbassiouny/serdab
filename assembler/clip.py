@@ -15,18 +15,17 @@ from yt_dlp.utils import download_range_func
 import looks
 
 WORK = "/tmp/job"
-MAX_SECONDS = 15
+MAX_SECONDS = 60
 
 
-def cut(inp):
+def download(inp):
+    """ينزّل الجزء المطلوب بس، ويرجّع الملف وطوله وبيانات الفيديو."""
     start, end = float(inp["start"]), float(inp["end"])
     if start < 0 or end <= start:
         raise ValueError("clip needs 0 <= start < end")
     seconds = end - start
     if seconds > MAX_SECONDS:
         raise ValueError(f"clip is longer than {MAX_SECONDS} seconds")
-
-    looks.pick(inp)     # يقف هنا لو الشكل غلط، قبل التحميل
 
     opts = {
         "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
@@ -43,8 +42,13 @@ def cut(inp):
     files = glob.glob(f"{WORK}/src.*")
     if not files:
         raise RuntimeError("الفيديو مانزلش")
+    return files[0], seconds, {"title": info.get("title"), "channel": info.get("channel"),
+                               "source": info.get("webpage_url"), "start": start, "end": end}
 
-    out = looks.render(files[0], f"{WORK}/clip.mp4", inp, seconds)
+
+def cut(inp):
+    looks.pick(inp)     # يقف هنا لو الشكل غلط، قبل التحميل
+    src, seconds, info = download(inp)
+    out = looks.render(src, f"{WORK}/clip.mp4", inp, seconds)
     out, n = looks.finish(out, inp, seconds)
-    return out, {"title": info.get("title"), "channel": info.get("channel"),
-                 "source": info.get("webpage_url"), "start": start, "end": end, "titles": n}
+    return out, {**info, "titles": n}

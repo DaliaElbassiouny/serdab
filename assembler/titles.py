@@ -7,6 +7,7 @@
   place  مكان وتاريخ أو اسم شخص، تحت
   quote  اقتباس بيظهر كلمة كلمة، و sub اسم صاحبه
   source مصدر المقطع، صغير تحت
+  sub    سطر ترجمة، تحت في النص
 
 الكتابة بتترسم في Chromium عشان العربي يطلع مظبوط، وكل فريم بيتحسب
 من وقته، فالحركة ثابتة ومابتتأثرش بسرعة الجهاز.
@@ -18,9 +19,10 @@ from playwright.sync_api import sync_playwright
 WORK = "/tmp/job"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHROMIUM = os.environ.get("CHROMIUM", "/usr/bin/chromium")
-TYPES = {"title", "stat", "place", "quote", "source"}
+TYPES = {"title", "stat", "place", "quote", "source", "sub"}
 FPS = 25
 IN_SECONDS, OUT_SECONDS = 2.4, 0.5     # الحركة هنا بس، واللي بينهم صورة ثابتة
+SUB_IN, SUB_OUT = 0.16, 0.12           # الترجمة لازم تظهر وتختفي بسرعة
 
 
 def clean(items, total):
@@ -34,8 +36,8 @@ def clean(items, total):
             continue
         t = max(0.0, float(x.get("t", 0)))
         dur = min(float(x.get("dur", 3.5)), total - t)
-        layer = "source" if kind == "source" else "main"
-        if dur < 1.2 or t < last.get(layer, 0):
+        layer = kind if kind in ("source", "sub") else "main"
+        if dur < (0.4 if kind == "sub" else 1.2) or t < last.get(layer, 0):
             continue
         last[layer] = t + dur
         out.append({"type": kind, "t": t, "dur": round(dur, 3), "main": main,
@@ -58,14 +60,15 @@ def draw(items):
             os.makedirs(d)
             page.evaluate("i => setup(i)", it)
             n = max(1, round(it["dur"] * FPS))
+            t_in, t_out = (SUB_IN, SUB_OUT) if it["type"] == "sub" else (IN_SECONDS, OUT_SECONDS)
             lst, f = [], 0
             while f < n:
                 t = f / FPS
                 page.evaluate("t => frame(t)", t)
                 png = f"{d}/{f:04d}.png"
                 page.screenshot(path=png, omit_background=True)
-                hold_end = n - round(OUT_SECONDS * FPS)
-                step = hold_end - f if t >= IN_SECONDS and f < hold_end else 1
+                hold_end = n - round(t_out * FPS)
+                step = hold_end - f if t >= t_in and f < hold_end else 1
                 lst.append(f"file '{png}'\nduration {step / FPS:.4f}\n")
                 f += step
             path = f"{WORK}/title{k:02d}.txt"

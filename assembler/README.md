@@ -74,4 +74,8 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 `video_b64` بدل `video_url` للملفات الصغيرة. الأشكال: full, card, cinema, tv, film, polaroid, duotone.
 الدخلات: none, fade, flash, slide. نفس القيم شغالة في `clip` (`frame` و `enter`).
 
+### `audio` — صوت المقطع mp3 للتفريغ والترجمة
+نفس مدخلات `clip` (`url`, `start`, `end`) أو `style` (`video_url` / `video_b64`). سطور الترجمة بترجع
+في `titles` بنوع `sub`: `{"type": "sub", "t": 0.4, "dur": 2.1, "main": "..."}`.
+
 - البناء على RunPod: RunPod بيبني من `Dockerfile` اللي في أصل الـ repo. أي مكتبة جديدة تتضاف هناك.

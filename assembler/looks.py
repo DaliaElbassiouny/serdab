@@ -122,8 +122,8 @@ def finish(video, inp, seconds):
     return titles.burn(video, items, f"{WORK}/finished.mp4", seconds)
 
 
-def style(inp, fetch, probe):
-    look, enter = pick(inp)
+def load(inp, fetch, probe):
+    """الفيديو من رابط أو من base64، ومعاه طوله."""
     src = f"{WORK}/style_src"
     if inp.get("video_b64"):
         with open(src, "wb") as f:
@@ -133,6 +133,27 @@ def style(inp, fetch, probe):
     seconds = probe(src)
     if seconds > MAX_SECONDS:
         raise ValueError(f"الفيديو أطول من {MAX_SECONDS} ثانية")
+    return src, seconds
+
+
+def audio(inp, fetch, probe):
+    """mode = "audio": صوت المقطع لوحده mp3، عشان يتفرّغ ويتترجم.
+    نفس مدخلات clip (url, start, end) أو style (video_url | video_b64)."""
+    info = {}
+    if inp.get("url"):
+        import clip
+        src, seconds, info = clip.download(inp)
+    else:
+        src, seconds = load(inp, fetch, probe)
+    out = f"{WORK}/speech.mp3"
+    run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vn", "-t", f"{seconds:.3f}",
+         "-ac", "1", "-ar", "44100", "-b:a", "96k", out])
+    return out, {**info, "duration": round(seconds, 2)}
+
+
+def style(inp, fetch, probe):
+    look, enter = pick(inp)
+    src, seconds = load(inp, fetch, probe)
     out = render(src, f"{WORK}/styled.mp4", inp, seconds)
     out, n = finish(out, inp, seconds)
     return out, {"look": look, "enter": enter, "duration": round(seconds, 2), "titles": n}

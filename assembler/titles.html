@@ -34,6 +34,9 @@ html,body{width:1280px;height:720px;overflow:hidden;background:transparent;font-
 .quote .sub{font-weight:500;font-size:32px;color:#e9b44c;margin-top:18px}
 /* مصدر المقطع */
 .source .box{bottom:26px;right:32px;left:32px;font-weight:600;font-size:21px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+/* سطر ترجمة */
+.sub .box{bottom:58px;right:120px;left:120px;display:flex;justify-content:center;text-shadow:none}
+.sub .main{font-weight:700;font-size:40px;line-height:1.5;text-align:center;text-wrap:balance;padding:6px 26px 10px;border-radius:10px;background:rgba(8,12,22,.74)}
 </style></head><body><div id="root"></div>
 <script>
 const root=document.getElementById('root');
@@ -54,15 +57,17 @@ async function setup(item){
   if(item.type==='quote'){const m=el('main');box.append(m);const ws=('«'+item.main+'»').split(/\s+/);
     ws.forEach((w,i)=>{const s=document.createElement('span');s.className='w';s.textContent=w;m.append(s,' ');parts.push({e:s,at:.1+i*Math.min(.13,1.4/ws.length),kind:'rise'})});
     if(item.sub)add(el('sub',item.sub),1.2,'fade')}
+  if(item.type==='sub')add(el('main',item.main),0,'cut');
   if(item.type==='source')add(el('src',item.main),0,'fade');
   await document.fonts.load('900 90px Cairo','ا');await document.fonts.ready;
   // النص الطويل بيصغر لحد ما يدخل في مكانه
-  const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main']}[item.type];
+  const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main'],sub:[2,'.main']}[item.type];
   if(lim){const m=box.querySelector(lim[1]);let s=parseFloat(getComputedStyle(m).fontSize);
-    const lines=()=>Math.round((m.firstChild.getBoundingClientRect&&item.type!=='quote'?m.firstChild.getBoundingClientRect().height:m.getBoundingClientRect().height)/parseFloat(getComputedStyle(m).lineHeight));
+    const lines=()=>Math.round((m.firstChild.getBoundingClientRect&&!['quote','sub'].includes(item.type)?m.firstChild.getBoundingClientRect().height:m.getBoundingClientRect().height)/parseFloat(getComputedStyle(m).lineHeight));
     while(s>30&&lines()>lim[0]){s-=2;m.style.fontSize=s+'px'}}
 }
 function frame(t){
+  if(it.type==='sub'){root.style.opacity=Math.min(clamp((t+.04)/.16),clamp((it.dur-t)/.12));return}
   const o=1-inn((t-(it.dur-.45))/.45);root.style.opacity=o;
   root.querySelector('.shade').style.opacity=clamp(t/.4);
   for(const p of parts){const k=out((t-p.at)/.7);
