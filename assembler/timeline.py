@@ -6,6 +6,7 @@ mode = "timeline":
   scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url}]، ومعاها trim لو عايزين أول المقطع بس من غير تسريع
   inserts  [{t, url}]  مقاطع حقيقية بصوتها. t على توقيت التعليق، والتعليق بيقف لحد ما المقطع يخلص
   titles   كتابة متحركة (titles.py)، و t برضه على توقيت التعليق
+  look     فلتر ألوان واحد على كل اللقطات (LOOKS)، عشان الصور الجاهزة والرسم يبانوا من نفس الفيلم. من غيره الألوان زي ما هي
   music_url, music_gain   موسيقى بتوطى لوحدها تحت الكلام
   upload_url
 
@@ -22,6 +23,10 @@ CPUS = 2
 X264 = ["-c:v", "libx264", "-threads", str(CPUS), "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 AFMT = f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
+LOOKS = {
+    "cinema": "curves=m='0/0.02 0.25/0.235 0.5/0.505 0.75/0.785 1/0.98',colorbalance=rs=-0.03:bs=0.04:rm=0.02:bm=-0.02:rh=0.04:bh=-0.05,"
+              "eq=saturation=0.93,vignette=PI/8,noise=alls=3:allf=t",
+}
 TAGS = "format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
@@ -84,19 +89,20 @@ def cut_points(scenes, total):
     return out
 
 
-def shot(job, fetch):
+def shot(job, fetch, look=None):
+    grade = f",{LOOKS[look]},{TAGS}" if look else ""
     src = fetch(job["url"], f"{WORK}/in{job['k']:04d}")
     out, n = f"{WORK}/s{job['k']:04d}.mp4", job["n"]
     if job["still"]:
         z = f"1+0.08*on/{n}" if job["i"] % 2 == 0 else f"1.08-0.08*on/{n}"
         ff("-i", src, "-vf", f"{fit(src, 2)},"
-           f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1,{TAGS}",
+           f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1,{TAGS}{grade}",
            "-frames:v", n, "-an", *X264, out)
     else:
         # السرعة بتتظبط على مدة اللقطة عشان آخر صورة تفضل هي بداية اللي بعدها
         # أما trim فبياخد أول المقطع بسرعته الطبيعية ويسيب الباقي
         rate = "PTS-STARTPTS" if job.get("trim") else f"N*{n / frames(src):.6f}/{FPS}/TB"
-        ff("-i", src, "-vf", f"{fit(src)},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2",
+        ff("-i", src, "-vf", f"{fit(src)},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2{grade}",
            "-frames:v", n, "-an", *X264, out)
     whole(out, n)
     os.remove(src)
@@ -181,13 +187,16 @@ def check(path, total, dur):
 def build(inp, fetch, dur):
     if not inp.get("scenes"):
         raise ValueError("timeline needs scenes")
+    look = inp.get("look")
+    if look and look not in LOOKS:
+        raise ValueError(f"look مش معروف: {look}. المتاح: {', '.join(LOOKS)}")
     voice = fetch(inp["narration_url"], f"{WORK}/narration")
     total = round((dur(voice) + 0.6) * FPS) / FPS
     shots = cut_points(inp["scenes"], total)
     for k, s in enumerate(shots):
         s["k"] = k
     with ThreadPoolExecutor(CPUS) as pool:
-        parts = list(pool.map(lambda s: shot(s, fetch), shots))
+        parts = list(pool.map(lambda s: shot(s, fetch, look), shots))
     with open(f"{WORK}/shots.txt", "w") as f:
         f.write("".join(f"file '{p}'\n" for p in parts))
     base = f"{WORK}/base.mp4"
