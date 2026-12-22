@@ -94,9 +94,9 @@ def burn(video, items, out, total):
         fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:"
                   f"enable='between(t,{it['t']:.3f},{it['t'] + it['dur']:.3f})'[o{k}]")
         prev = f"[o{k}]"
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, *ins,
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_complex_threads", "2", "-i", video, *ins,
                         "-filter_complex", ";".join(fc), "-map", prev, "-map", "0:a?",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                        "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "19",
                         "-pix_fmt", "yuv420p", "-c:a", "copy",
                         "-movflags", "+faststart", out], capture_output=True, text=True)
     if r.returncode != 0:

@@ -17,15 +17,26 @@ import titles
 
 WORK = "/tmp/job"
 W, H, FPS, RATE = 1280, 720, 25, 48000
-X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+# os.cpu_count() جوه الكونتينر بيرجّع أنوية السيرفر كله، و ffmpeg بيفتح threads على قدها والرام بتخلص
+CPUS = 2
+X264 = ["-c:v", "libx264", "-threads", str(CPUS), "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 AFMT = f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
 FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
 
 
 def ff(*args):
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", *map(str, args)], capture_output=True, text=True)
+    cmd = ["ffmpeg", "-y", "-v", "error", "-filter_threads", str(CPUS), "-filter_complex_threads", str(CPUS)]
+    for a in map(str, args):
+        cmd += ["-threads", str(CPUS), a] if a == "-i" else [a]
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(r.stderr[-1500:])
+
+
+def drop(*paths):
+    for p in paths:
+        if os.path.exists(p):
+            os.remove(p)
 
 
 def frames(path):
@@ -122,7 +133,7 @@ def mix(video, music, gain, total, out):
 
 def check(path, total, dur):
     """فحص آلي: المدة، سواد، تجمّد، سكوت، مستوى الصوت، ولوحة صور للمراجعة."""
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.6,freezedetect=n=0.001:d=4",
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-filter_threads", str(CPUS), "-threads", str(CPUS), "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.6,freezedetect=n=0.001:d=4",
                         "-af", "silencedetect=n=-45dB:d=2.5,ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
     near = lambda key: [round(float(x), 1) for x in re.findall(key + r"\s*:?\s*([\d.]+)", r)]
     loud = re.findall(r"I:\s+(-?[\d.]+) LUFS", r)
@@ -142,12 +153,13 @@ def build(inp, fetch, dur):
     shots = cut_points(inp["scenes"], total)
     for k, s in enumerate(shots):
         s["k"] = k
-    with ThreadPoolExecutor(max(2, (os.cpu_count() or 2) // 2)) as pool:
+    with ThreadPoolExecutor(CPUS) as pool:
         parts = list(pool.map(lambda s: shot(s, fetch), shots))
     with open(f"{WORK}/shots.txt", "w") as f:
         f.write("".join(f"file '{p}'\n" for p in parts))
     base = f"{WORK}/base.mp4"
     ff("-f", "concat", "-safe", "0", "-i", f"{WORK}/shots.txt", "-c", "copy", base)
+    drop(*parts)   # الديسك هناك ٥ جيجا بس
 
     inserts = []
     for i, c in enumerate(sorted(inp.get("inserts") or [], key=lambda x: float(x["t"]))):
@@ -158,11 +170,13 @@ def build(inp, fetch, dur):
         raise ValueError("مقطعين في نفس المكان من التعليق")
     cut = f"{WORK}/cut.mov"
     splice(base, voice, inserts, total, cut)
+    drop(base, *(c["path"] for c in inserts))
     full = total + sum(c["dur"] for c in inserts)
 
     mixed = f"{WORK}/mixed.mp4"
     music = fetch(inp["music_url"], f"{WORK}/music") if inp.get("music_url") else None
     mix(cut, music, float(inp.get("music_gain", 0.35)), full, mixed)
+    drop(cut)
     out, n = titles.burn(mixed, shifted(inp.get("titles"), inserts), f"{WORK}/episode.mp4", full)
     qa, sheet = check(out, full, dur)
     return out, {"duration": round(full, 2), "shots": len(shots), "clips": len(inserts), "titles": n, "qa": qa, "sheet": sheet,
