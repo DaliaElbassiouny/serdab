@@ -10,6 +10,8 @@ source  اسم القناة صاحبة المقطع، بيتكتب صغير تح
 titles  كتابة متحركة، نفس عناصر titles.py، والوقت محسوب من أول المقطع
 """
 import glob
+import json
+import subprocess
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import download_range_func
 import looks
@@ -18,7 +20,7 @@ WORK = "/tmp/job"
 MAX_SECONDS = 60
 
 
-def download(inp):
+def download(inp, height=1080):
     """ينزّل الجزء المطلوب بس، ويرجّع الملف وطوله وبيانات الفيديو."""
     start, end = float(inp["start"]), float(inp["end"])
     if start < 0 or end <= start:
@@ -28,7 +30,7 @@ def download(inp):
         raise ValueError(f"clip is longer than {MAX_SECONDS} seconds")
 
     opts = {
-        "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+        "format": f"bv*[height<={height}]+ba/b[height<={height}]/b",
         "outtmpl": f"{WORK}/src.%(ext)s",
         "merge_output_format": "mkv",
         "noplaylist": True,
@@ -52,3 +54,63 @@ def cut(inp):
     out = looks.render(src, f"{WORK}/clip.mp4", inp, seconds)
     out, n = looks.finish(out, inp, seconds)
     return out, {**info, "titles": n}
+
+
+def original_track(info):
+    """لينك json3 لكلام الفيديو بلغته الأصلية: ترجمة صاحب القناة الأول، وبعدها التفريغ الأوتوماتيك."""
+    auto, manual = info.get("automatic_captions") or {}, info.get("subtitles") or {}
+    orig = next((k for k in auto if k.endswith("-orig")), None)
+    lang = (info.get("language") or (orig or "").replace("-orig", "") or "").split("-")[0]
+    names = [(auto, orig)] if orig else []
+    if lang:
+        names = [(manual, k) for k in manual if k.split("-")[0] == lang] + names + [(auto, lang)]
+    elif len(manual) == 1:
+        names.append((manual, next(iter(manual))))
+    for tracks, name in names:
+        for f in tracks.get(name) or []:
+            if f.get("ext") == "json3":
+                return f["url"], lang or name
+    return None, lang
+
+
+def parse_words(data):
+    """[[بداية, نهاية, كلمة], ...] بالثواني من ملف json3."""
+    words = []
+    for e in data.get("events") or []:
+        t0, stop = e.get("tStartMs", 0), e.get("tStartMs", 0) + e.get("dDurationMs", 0)
+        segs = [x for x in e.get("segs") or [] if x.get("utf8", "").strip()]
+        if not segs:
+            continue
+        if len(segs) == 1:      # ترجمة مكتوبة: السطر كله بوقت واحد، فبيتوزع على كلماته
+            parts = segs[0]["utf8"].split()
+            step = (stop - t0) / len(parts)
+            words += [[t0 + step * i, t0 + step * (i + 1), p] for i, p in enumerate(parts)]
+        else:
+            words += [[t0 + x.get("tOffsetMs", 0), stop, x["utf8"].strip()] for x in segs]
+    words.sort(key=lambda w: w[0])
+    for a, b in zip(words, words[1:]):
+        a[1] = min(a[1], b[0], a[0] + 1500)
+    if words:
+        words[-1][1] = min(words[-1][1], words[-1][0] + 1500)
+    return [[round(a / 1000, 2), round(b / 1000, 2), w] for a, b, w in words]
+
+
+def words(inp):
+    """mode = "words": كلام الفيديو كله بتوقيته، من غير تحميل الفيديو. {url}"""
+    with YoutubeDL({"quiet": True, "noplaylist": True, "skip_download": True}) as y:
+        info = y.extract_info(inp["url"], download=False)
+        url, lang = original_track(info)
+        got = parse_words(json.loads(y.urlopen(url).read())) if url else []
+    return {"title": info.get("title"), "channel": info.get("channel"), "language": lang,
+            "duration": info.get("duration"), "words": got[:int(inp.get("max_words", 2500))]}
+
+
+def peek(inp):
+    """mode = "peek": صورة واحدة فيها ٤ لقطات من المقطع، عشان يتراجع قبل القص. {url, start, end}"""
+    src, seconds, info = download(inp, height=480)
+    out = f"{WORK}/peek.jpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vf",
+                    f"fps={4 / seconds:.5f},scale=640:360:force_original_aspect_ratio=decrease,"
+                    "pad=640:360:(ow-iw)/2:(oh-ih)/2,tile=2x2",
+                    "-frames:v", "1", "-q:v", "4", out], check=True)
+    return out, info

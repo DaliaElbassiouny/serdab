@@ -74,6 +74,18 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 `video_b64` بدل `video_url` للملفات الصغيرة. الأشكال: full, card, cinema, tv, film, polaroid, duotone.
 الدخلات: none, fade, flash, slide. نفس القيم شغالة في `clip` (`frame` و `enter`).
 
+### `words` — كلام الفيديو كله بتوقيته، من غير تحميله
+
+```json
+{"input": {"mode": "words", "url": "https://www.youtube.com/watch?v=..."}}
+```
+
+### `peek` — صورة فيها ٤ لقطات من المقطع لمراجعته قبل القص
+
+```json
+{"input": {"mode": "peek", "url": "https://www.youtube.com/watch?v=...", "start": 12, "end": 20}}
+```
+
 ### `audio` — صوت المقطع mp3 للتفريغ والترجمة
 نفس مدخلات `clip` (`url`, `start`, `end`) أو `style` (`video_url` / `video_b64`). سطور الترجمة بترجع
 في `titles` بنوع `sub`: `{"type": "sub", "t": 0.4, "dur": 2.1, "main": "..."}`.
