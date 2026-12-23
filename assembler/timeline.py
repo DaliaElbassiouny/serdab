@@ -6,6 +6,7 @@ mode = "timeline":
   scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url, crop?: {x, y, w}}]، ومعاها trim لو عايزين أول المقطع بس من غير تسريع
   inserts  [{t, url}]  مقاطع حقيقية بصوتها. t على توقيت التعليق، والتعليق بيقف لحد ما المقطع يخلص
   titles   كتابة متحركة (titles.py)، و t برضه على توقيت التعليق
+  tail     ثواني بعد آخر كلمة (0.6 لو مش مكتوبة)، عشان كارت الحلقة الجاية يفضل ظاهر
   look     فلتر ألوان واحد على كل اللقطات (LOOKS)، عشان الصور الجاهزة والرسم يبانوا من نفس الفيلم. من غيره الألوان زي ما هي
   music_url, music_gain   موسيقى بتوطى لوحدها تحت الكلام
   upload_url
@@ -194,7 +195,7 @@ def build(inp, fetch, dur):
     if look and look not in LOOKS:
         raise ValueError(f"look مش معروف: {look}. المتاح: {', '.join(LOOKS)}")
     voice = fetch(inp["narration_url"], f"{WORK}/narration")
-    total = round((dur(voice) + 0.6) * FPS) / FPS
+    total = round((dur(voice) + float(inp.get("tail", 0.6))) * FPS) / FPS
     shots = cut_points(inp["scenes"], total)
     for k, s in enumerate(shots):
         s["k"] = k
@@ -224,5 +225,9 @@ def build(inp, fetch, dur):
     drop(cut)
     out, n = titles.burn(mixed, shifted(inp.get("titles"), inserts), f"{WORK}/episode.mp4", full)
     qa, sheet = check(out, full, dur)
+    # كارت الحلقة الجاية ثابت عن قصد، مش صورة واقفة بالغلط
+    card = [x["t"] for x in shifted(inp.get("titles"), inserts) if x.get("type") == "next"]
+    if card:
+        qa["frozen_at"] = [t for t in qa["frozen_at"] if t < min(card) - 0.5]
     return out, {"duration": round(full, 2), "shots": len(shots), "clips": len(inserts), "titles": n, "qa": qa, "sheet": sheet,
                  "clip_times": [round(c["t"] + sum(x["dur"] for x in inserts[:i]), 2) for i, c in enumerate(inserts)]}

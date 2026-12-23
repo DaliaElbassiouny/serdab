@@ -33,13 +33,39 @@ html,body{width:1280px;height:720px;overflow:hidden;background:transparent;font-
 .quote .main{text-wrap:balance;font-weight:800;font-size:64px;line-height:1.55}
 .quote .sub{font-weight:500;font-size:32px;color:#e9b44c;margin-top:18px}
 /* مصدر المقطع */
-.source .box{bottom:26px;right:32px;left:32px;font-weight:600;font-size:21px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.source .box{bottom:26px;right:32px;left:32px;text-align:left;font-weight:600;font-size:21px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
 /* سطر ترجمة */
 .sub .box{bottom:58px;right:120px;left:120px;display:flex;justify-content:center;text-shadow:none}
 .sub .main{font-weight:700;font-size:40px;line-height:1.5;text-align:center;text-wrap:balance;padding:6px 26px 10px;border-radius:10px;background:rgba(8,12,22,.74)}
 /* إيموجي */
 .emoji .shade{display:none}
 .emoji .em{position:absolute;width:260px;height:260px;margin:-130px 0 0 -130px;display:flex;align-items:center;justify-content:center;font:150px/1 "Noto Color Emoji";filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
+/* شارة الاشتراك: في الجنب تحت، ومابتغطيش الصورة */
+.subscribe .shade{display:none}
+.pill{position:absolute;left:48px;bottom:56px;height:92px;display:flex;align-items:center;direction:rtl;border-radius:46px;background:#17130a;box-shadow:0 10px 30px rgba(0,0,0,.45);overflow:hidden;transform-origin:left center}
+.pill .lg{position:absolute;left:0;top:0;width:92px;height:92px}
+.pill .txt{padding:0 34px 4px 116px;display:flex;align-items:center;gap:24px;white-space:nowrap}
+.pill .main{font-weight:800;font-size:34px}
+.pill .btn{position:relative;font-weight:900;font-size:30px;line-height:52px;padding:0 24px 4px;border-radius:28px;background:#ffc727;color:#17130a}
+.pill .btn u{position:absolute;inset:0;border-radius:28px;border:4px solid #ffc727}
+/* سؤال المشاهدين */
+.question .shade{background:linear-gradient(270deg,rgba(12,10,5,.93) 0,rgba(12,10,5,.8) 48%,rgba(12,10,5,0) 100%)}
+.question .box{top:0;bottom:0;right:88px;left:400px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+.question .kick{font-weight:800;font-size:34px;line-height:1.5;color:#ffc727}
+.question .main{font-weight:900;font-size:82px;line-height:1.4;text-wrap:balance}
+.question .sub{display:inline-block;margin-top:26px;font-weight:800;font-size:34px;line-height:1.5;padding:8px 30px 12px;border-radius:14px;background:#ffc727;color:#17130a;text-shadow:none}
+/* الحلقة الجاية: كارت بيغطي الشاشة، وفيه مكان فاضي لعناصر End screen بتاعة يوتيوب */
+/* شفافية بسيطة مقصودة: لو الصورة كلها معتمة، Chromium بيحفظها من غير قناة شفافية و ffmpeg بيوقف الفيديو عندها */
+.next .shade{background:rgba(23,19,10,.99);overflow:hidden}
+.next .big{position:absolute;left:-150px;top:-60px;width:900px;opacity:.07}
+.next .box{right:84px;left:auto;width:560px;top:0;bottom:0;text-shadow:none}
+.next .kick{position:absolute;right:0;top:148px;font-weight:800;font-size:36px;line-height:1.5;color:#ffc727}
+.next .main{position:absolute;right:0;top:200px;width:560px;font-weight:900;font-size:88px;line-height:1.25;text-wrap:balance}
+.next .foot{position:absolute;right:0;top:436px;display:flex;align-items:center;gap:28px}
+.next .foot .lg{width:150px;height:150px;flex:none}
+.next .sub{font-weight:800;font-size:38px;line-height:1.45;width:370px;text-wrap:balance}
+.next .also{position:absolute;left:84px;top:168px;width:500px;text-align:right;font-weight:700;font-size:30px;line-height:1.5;color:#d9cfb8}
+.next .slot{position:absolute;left:84px;top:226px;width:500px;height:281px;border-radius:10px;background:#2a2417;border:3px solid #4a4028}
 </style></head><body><div id="root"></div>
 <script>
 const root=document.getElementById('root');
@@ -63,11 +89,18 @@ async function setup(item){
   if(item.type==='sub')add(el('main',item.main),0,'cut');
   if(item.type==='source')add(el('src',item.main),0,'fade');
   if(item.type==='emoji'){const e=el('em',item.main);e.style.left=Math.min(.9,Math.max(.1,item.x))*1280+'px';e.style.top=Math.min(.74,Math.max(.17,item.y))*720+'px';root.append(e)}
+  const logo=(c,bg)=>{const e=document.createElement('div');e.innerHTML=`<svg class="${c}" viewBox="0 0 100 100">${bg?'<circle cx="50" cy="50" r="50" fill="#ffc727"/>':''}<g transform="translate(9 9.5) scale(.82)" fill="${bg?'#17130a':'#ffc727'}"><circle cx="86" cy="26" r="7.4"/><circle cx="67" cy="17" r="7.4"/><circle cx="48" cy="26" r="7.4"/><path d="M86 43v6a9.5 9.5 0 0 1-19 0v-9v9a9.5 9.5 0 0 1-19 0v-6v20a18 18 0 0 1-36 0v-7" fill="none" stroke="${bg?'#17130a':'#ffc727'}" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;return e.firstChild};
+  if(item.type==='subscribe'){const p=el('pill'),t=el('txt'),b=el('btn',item.sub||'اشترك');b.append(document.createElement('u'));t.append(el('main',item.main),b);p.append(t,logo('lg',true));root.append(p)}
+  if(item.type==='question'){add(el('kick','سؤال الحلقة'),0,'fade');const m=el('main');box.append(m);const ws=item.main.split(/\s+/);
+    ws.forEach((w,i)=>{const s=document.createElement('span');s.className='w';s.textContent=w;m.append(s,' ');parts.push({e:s,at:.2+i*Math.min(.13,1.2/ws.length),kind:'rise'})});
+    add(el('sub',item.sub||'اكتب رأيك في الكومنتات'),1.5,'rise')}
+  if(item.type==='next'){root.firstChild.append(logo('big'));root.append(el('also','شوف كمان'),el('slot'));
+    add(el('kick','الحلقة الجاية'),.35,'fade');add(el('main',item.main),.5,'rise');const f=el('foot');f.append(logo('lg',true),el('sub',item.sub||'اشترك عشان ماتفوتكش'));add(f,1,'rise')}
   await document.fonts.load('900 90px Cairo','ا');await document.fonts.ready;
   // النص الطويل بيصغر لحد ما يدخل في مكانه
-  const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main'],sub:[2,'.main']}[item.type];
+  const lim={title:[2,'.main'],stat:[2,'.main'],place:[1,'.main'],quote:[4,'.main'],sub:[2,'.main'],question:[3,'.main'],next:[2,'.main']}[item.type];
   if(lim){const m=box.querySelector(lim[1]);let s=parseFloat(getComputedStyle(m).fontSize);
-    const lines=()=>Math.round((m.firstChild.getBoundingClientRect&&!['quote','sub'].includes(item.type)?m.firstChild.getBoundingClientRect().height:m.getBoundingClientRect().height)/parseFloat(getComputedStyle(m).lineHeight));
+    const lines=()=>Math.round((m.firstChild.getBoundingClientRect&&!['quote','sub','question','next'].includes(item.type)?m.firstChild.getBoundingClientRect().height:m.getBoundingClientRect().height)/parseFloat(getComputedStyle(m).lineHeight));
     while(s>30&&lines()>lim[0]){s-=2;m.style.fontSize=s+'px'}}
 }
 function frame(t){
@@ -77,7 +110,13 @@ function frame(t){
     const p=clamp(t/.42),b=p-1,pop=1+2.7*b*b*b+1.7*b*b,q=clamp((it.dur-t)/.2);
     root.style.opacity=clamp(t/.08);
     root.querySelector('.em').style.transform=`translateY(${-10*Math.sin(t*3.2)}px) rotate(${9*Math.sin(t*4.6)*(1+2*(1-p))}deg) scale(${Math.max(.001,pop*q)})`;return}
-  const o=1-inn((t-(it.dur-.45))/.45);root.style.opacity=o;
+  if(it.type==='subscribe'){
+    // اللوجو بينط، والشريط بيتفتح منه، والزرار بيتضغط مرة، وبعدها كله بيتقفل
+    const p=root.firstElementChild.nextElementSibling.nextElementSibling,W=p.dataset.w||(p.dataset.w=p.offsetWidth),b=clamp(t/.4)-1,pop=1+2.7*b*b*b+1.7*b*b;
+    const open=Math.min(out((t-.4)/.7),1-inn((t-(it.dur-.8))/.45)),q=clamp((it.dur-t)/.25),hit=t-2.2,btn=p.querySelector('.btn'),ring=btn.querySelector('u');
+    p.style.width=92+(W-92)*open+'px';p.style.transform=`scale(${Math.max(.001,pop*q)})`;p.querySelector('.txt').style.opacity=clamp(open*2-1);
+    btn.style.transform=`scale(${hit>0&&hit<.3?1-.1*Math.sin(hit/.3*Math.PI):1})`;const r=clamp((hit-.12)/.6);ring.style.opacity=hit>.12?1-r:0;ring.style.transform=`scale(${1+.35*r},${1+.7*r})`;return}
+  const o=it.type==='next'?1:1-inn((t-(it.dur-.45))/.45);root.style.opacity=o;
   root.querySelector('.shade').style.opacity=clamp(t/.4);
   for(const p of parts){const k=out((t-p.at)/.7);
     if(p.kind==='mask')p.e.style.transform=`translateY(${(1-k)*110}%)`;
