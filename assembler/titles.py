@@ -146,6 +146,87 @@ b{font-weight:1000;line-height:1.3;color:#fff;text-wrap:balance}em{font-style:no
 </style><img><i></i><div><em></em><b></b></div>"""
 
 
+# الشكل اللي داليا اختارته: وش كبير مقصوص بحد أبيض وتوهج، صورة مايلة بتعليق، وكلمتين كبار أبيض وأصفر
+POP = """<!doctype html><html lang="ar"><meta charset="utf-8"><style>
+@font-face{font-family:Cairo;src:url("Cairo.ttf");font-weight:200 1000}
+*{margin:0;box-sizing:border-box}body{position:relative;width:1280px;height:720px;overflow:hidden;font-family:Cairo;background:radial-gradient(circle at 25% 40%,var(--a),var(--b) 50%,#060407 88%)}
+body>*{position:absolute}.card p,.big,.pill{direction:rtl}
+.rays{inset:-300px;background:repeating-conic-gradient(from 0deg at 50% 45%,#ffffff0d 0 5deg,transparent 5deg 12deg)}
+.who{filter:contrast(1.08) brightness(1.04) drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff) drop-shadow(0 -3px 0 #fff) drop-shadow(0 0 26px var(--g))}
+.shade{inset:0;background:linear-gradient(transparent 58%,#000b 92%)}
+.card{right:34px;top:20px;width:560px;height:372px;background:#fbf7ec;transform:rotate(2.5deg);box-shadow:0 16px 40px #000b;padding:12px}
+.card.bare{height:326px}.card>div:first-child{height:290px;background-size:cover;background-position:50% 30%;filter:contrast(1.08) brightness(1.1)}
+.card p{text-align:center;color:#151515;font-size:38px;line-height:54px;font-weight:900;white-space:nowrap}
+.big{right:34px;bottom:104px;color:#fff;font-weight:1000;line-height:1.1;white-space:nowrap;paint-order:stroke;-webkit-text-stroke:16px #000;filter:drop-shadow(0 8px 10px #000c)}
+.big span{color:#ffd21f}
+.pill{right:34px;bottom:24px;font-size:42px;font-weight:900;line-height:1.2;padding:4px 26px 12px;white-space:nowrap;border-radius:10px;background:#e3141e;color:#fff;box-shadow:0 8px 20px #000a}
+.pill.y{background:#ffd21f;color:#111}
+</style><div class="rays"></div><img class="who"><div class="shade"></div><div class="card"><div></div><p></p></div><div class="big"></div><div class="pill"></div></html>"""
+COLOURS = {"red": ("#8e1018", "#33060b", "#ff3a2a"), "blue": ("#1c5fa8", "#0b2549", "#7ec3ff"),
+           "green": ("#12703f", "#062c1a", "#7dffb0"), "purple": ("#5a2391", "#210c3a", "#c79bff"),
+           "gold": ("#a8720f", "#3b2503", "#ffd27a")}
+
+
+def cutout(src, out):
+    """يشيل الخلفية الخضرا السادة ويرجّع مقاس الشخص. False لو الخلفية مش خضرا فعلًا."""
+    import numpy as np
+    from PIL import Image
+    im = np.asarray(Image.open(src).convert("RGB")).astype(np.int16)
+    h, w = im.shape[:2]
+    rest = np.maximum(im[..., 0], im[..., 2])
+    green = im[..., 1] - rest
+    c = max(8, w // 40)
+    level = np.median(np.concatenate([green[:c, :c].ravel(), green[:c, -c:].ravel()]))
+    if level < 60:
+        return False
+    alpha = 1 - np.clip((green - 0.18 * level) / (0.42 * level), 0, 1)
+    ys, xs = np.where(alpha > 0.5)
+    if not 0.08 < len(ys) / (h * w) < 0.85:
+        return False
+    rgb = im.copy()
+    edge = alpha < 1
+    # الأخضر اللي بيعكس على حدود الشخص بيتشال، وهدومه من جوه زي ما هي
+    for _ in range(3):
+        edge[1:] |= edge[:-1].copy(); edge[:-1] |= edge[1:].copy()
+        edge[:, 1:] |= edge[:, :-1].copy(); edge[:, :-1] |= edge[:, 1:].copy()
+    rgb[..., 1] = np.where(edge, np.minimum(im[..., 1], rest), im[..., 1])
+    box = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8), "RGBA").crop(box).save(out)
+    return True
+
+
+def _pop(cut, inset, t, out):
+    page_file = f"{HERE}/thumb_page.html"
+    with open(page_file, "w") as f:
+        f.write(POP)
+    a, b, g = COLOURS.get(t["colour"], COLOURS["red"])
+    with sync_playwright() as p:
+        br = p.chromium.launch(executable_path=CHROMIUM, args=["--no-sandbox", "--allow-file-access-from-files"])
+        page = br.new_page(viewport={"width": 1280, "height": 720})
+        page.goto(f"file://{page_file}")
+        page.evaluate("""async ([cut, inset, t, a, b, g]) => {
+          await document.fonts.load('900 80px Cairo', 'س');
+          const q = s => document.querySelector(s), st = document.body.style;
+          st.setProperty('--a', a); st.setProperty('--b', b); st.setProperty('--g', g);
+          // الشخص بيملا الناحية الشمال، والأكتاف ممكن تخرج بره الكادر
+          const w = q('.who'); w.src = cut; await w.decode();
+          const k = Math.max(690 / w.naturalHeight, Math.min(560 / w.naturalWidth, 900 / w.naturalHeight)), W = w.naturalWidth * k;
+          w.style.width = W + 'px'; w.style.left = (W > 640 ? 300 - W / 2 : 10) + 'px'; w.style.top = Math.max(18, 720 - w.naturalHeight * k) + 'px';
+          const c = q('.card');
+          if (inset) { const i = new Image(); i.src = inset; await i.decode(); c.firstElementChild.style.backgroundImage = `url("${inset}")`; } else c.remove();
+          if (inset && t.caption) c.lastElementChild.textContent = t.caption; else if (inset) { c.lastElementChild.remove(); c.classList.add('bare'); }
+          const big = q('.big'), y = document.createElement('span'); y.textContent = t.accent; big.append(t.main + (t.accent ? ' ' : ''), y);
+          let z = 124; const fit = (e, max, z, low) => { do { e.style.fontSize = z + 'px'; z -= 2 } while (z > low && e.scrollWidth > max); };
+          // من غير صورة مايلة الكلمتين بياخدوا سطرين كبار مكانها
+          if (!inset) { y.style.display = 'block'; y.style.whiteSpace = 'nowrap'; big.style.whiteSpace = 'nowrap'; z = 170; }
+          fit(big, inset ? 690 : 620, z, 60);
+          const pill = q('.pill'); if (t.label) { pill.textContent = t.label; if (t.colour !== 'red') pill.classList.add('y'); fit(pill, 680, 42, 24); } else { pill.remove(); big.style.bottom = '40px'; }
+          if (inset && t.caption) fit(c.lastElementChild, 536, 38, 22);
+        }""", ["file://" + cut, "file://" + inset if inset else "", t, a, b, g])
+        page.screenshot(path=out, type="jpeg", quality=92)
+        br.close()
+
+
 def _thumb(image, main, sub, out):
     page_file = f"{HERE}/thumb_page.html"
     with open(page_file, "w") as f:
@@ -166,11 +247,19 @@ def _thumb(image, main, sub, out):
 
 
 def thumb(inp, fetch):
-    """mode = "thumb": {image_url, main, sub?} صورة مصغرة 1280x720 بكتابة عربي."""
-    main = str(inp.get("main") or "").strip()
-    if not main:
+    """mode = "thumb": صورة مصغرة 1280x720 بكتابة عربي.
+    {cutout_url, main, accent?, label?, caption?, inset_url?, colour?}  الشخص مرسوم على خلفية خضرا سادة
+    {image_url, main, sub?}  الشكل القديم: صورة كاملة وعليها كلام"""
+    txt = {k: " ".join(str(inp.get(k) or "").split()) for k in ("main", "accent", "label", "caption", "colour", "sub")}
+    if not txt["main"]:
         raise ValueError("thumb needs main")
-    src, out = fetch(inp["image_url"], f"{WORK}/thumb_src"), f"{WORK}/thumb.jpg"
+    out, cut = f"{WORK}/thumb.jpg", f"{WORK}/thumb_cut.png"
+    src = fetch(inp.get("cutout_url") or inp["image_url"], f"{WORK}/thumb_src")
+    pop = bool(inp.get("cutout_url")) and cutout(src, cut)
+    inset = fetch(inp["inset_url"], f"{WORK}/thumb_inset") if pop and inp.get("inset_url") else None
     with ThreadPoolExecutor(1) as pool:
-        pool.submit(_thumb, src, main, str(inp.get("sub") or "").strip(), out).result()
-    return out, {"main": main}
+        if pop:
+            pool.submit(_pop, cut, inset, txt, out).result()
+        else:
+            pool.submit(_thumb, src, f'{txt["main"]} {txt["accent"]}'.strip(), txt["sub"] or txt["label"], out).result()
+    return out, {"main": txt["main"], "layout": "cutout" if pop else "full"}

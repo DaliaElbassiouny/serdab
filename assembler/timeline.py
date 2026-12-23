@@ -3,7 +3,7 @@
 
 mode = "timeline":
   narration_url  التعليق الصوتي كامل
-  scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url}]، ومعاها trim لو عايزين أول المقطع بس من غير تسريع
+  scenes   [{start, shot_seconds, urls: [لقطة, ...]}]  أو  [{start, image_url, crop?: {x, y, w}}]، ومعاها trim لو عايزين أول المقطع بس من غير تسريع
   inserts  [{t, url}]  مقاطع حقيقية بصوتها. t على توقيت التعليق، والتعليق بيقف لحد ما المقطع يخلص
   titles   كتابة متحركة (titles.py)، و t برضه على توقيت التعليق
   look     فلتر ألوان واحد على كل اللقطات (LOOKS)، عشان الصور الجاهزة والرسم يبانوا من نفس الفيلم. من غيره الألوان زي ما هي
@@ -85,7 +85,7 @@ def cut_points(scenes, total):
         for k, u in enumerate(files):
             f0, f1 = a + round((b - a) * k / len(files)), a + round((b - a) * (k + 1) / len(files))
             if f1 > f0:
-                out.append({"url": u, "still": not s.get("urls"), "trim": bool(s.get("trim")), "n": f1 - f0, "i": i})
+                out.append({"url": u, "still": not s.get("urls"), "trim": bool(s.get("trim")), "n": f1 - f0, "i": i, "crop": None if s.get("urls") else s.get("crop")})
     return out
 
 
@@ -95,7 +95,10 @@ def shot(job, fetch, look=None):
     out, n = f"{WORK}/s{job['k']:04d}.mp4", job["n"]
     if job["still"]:
         z = f"1+0.08*on/{n}" if job["i"] % 2 == 0 else f"1.08-0.08*on/{n}"
-        ff("-i", src, "-vf", f"{fit(src, 2)},"
+        c = job.get("crop")
+        # جزء من الرسمة بنسبة 16:9. x و y و w من 0 لـ 1
+        cut = f"crop=iw*{float(c['w']):.4f}:ih*{float(c['w']):.4f}:iw*{float(c['x']):.4f}:ih*{float(c['y']):.4f}," if c else ""
+        ff("-i", src, "-vf", f"{cut}{fit(src, 2)},"
            f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s={W}x{H}:fps={FPS},setsar=1,{TAGS}{grade}",
            "-frames:v", n, "-an", *X264, out)
     else:

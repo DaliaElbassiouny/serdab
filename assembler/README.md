@@ -104,6 +104,7 @@ RunPod Serverless (CPU) worker لقناة سِرداب.
 ### `thumb` — صورة مصغرة بكتابة عربي
 ```json
 {"input": {"mode": "thumb", "image_url": "https://...", "main": "العنوان", "sub": "سطر صغير"}}
+{"input": {"mode": "thumb", "cutout_url": "https://...", "inset_url": "https://...", "main": "مين", "accent": "فتحله؟", "label": "سطر ملوّن", "caption": "تعليق الصورة", "colour": "red"}}
 ```
 
 - البناء على RunPod: RunPod بيبني من `Dockerfile` اللي في أصل الـ repo. أي مكتبة جديدة تتضاف هناك.
