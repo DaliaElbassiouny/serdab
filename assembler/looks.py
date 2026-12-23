@@ -20,7 +20,9 @@ hits    حركات على لحظات معينة: [{t, dur?, kind, x?, y?, amount
 import base64, os, subprocess
 
 WORK = "/tmp/job"
-W, H, FPS = 1280, 720, 25
+W, H, FPS = 1920, 1080, 25
+K = H / 720     # المقاسات تحت محسوبة على 720 وبتتضرب في K
+px = lambda v: round(v * K)
 MAX_SECONDS = 60
 LOOKS = ("full", "card", "cinema", "tv", "film", "polaroid", "duotone")
 ENTERS = ("none", "fade", "flash", "slide")
@@ -113,7 +115,7 @@ def graph(inp, seconds):
     head = f"[0:v]fps={FPS}," + moves(clean_hits(inp.get("hits"), seconds))
 
     if look in ("card", "polaroid"):
-        w, h = (1000, 562) if look == "card" else (820, 462)
+        w, h = (px(1000), px(562)) if look == "card" else (px(820), px(462))
         bg = ("eq=brightness=-0.22:saturation=0.6" if look == "card"
               else "eq=brightness=-0.3:saturation=0.35,colorbalance=rs=0.12:bs=-0.1")
         fc = (head + "split[a][b];"
@@ -121,29 +123,29 @@ def graph(inp, seconds):
               f"{bg},scale={W}:{H}[bg];"
               f"[b]{grade}scale={w}:{h}:force_original_aspect_ratio=decrease,setsar=1,")
         if look == "card":
-            fc += "pad=iw+8:ih+8:4:4:color=0xf4efe4[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
+            fc += f"pad=iw+{px(8)}:ih+{px(8)}:{px(4)}:{px(4)}:color=0xf4efe4[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
         else:
             tilt = "(-3+1.2*sin(t*0.7))*PI/180"
-            fc += ("pad=iw+36:ih+96:18:18:color=0xf4efe4,format=rgba,split[p][s];"
-                   "[s]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.55,pad=iw+60:ih+60:30:30:color=black@0,"
-                   f"gblur=sigma=12,rotate='{tilt}':c=none:ow=rotw(0.08):oh=roth(0.08)[sh];"
-                   f"[p]pad=iw+60:ih+60:30:30:color=black@0,rotate='{tilt}':c=none:ow=rotw(0.08):oh=roth(0.08)[ph];"
-                   "[bg][sh]overlay=(W-w)/2+10:(H-h)/2+16[x];[x][ph]overlay=(W-w)/2:(H-h)/2,setsar=1")
+            fc += (f"pad=iw+{px(36)}:ih+{px(96)}:{px(18)}:{px(18)}:color=0xf4efe4,format=rgba,split[p][s];"
+                   f"[s]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.55,pad=iw+{px(60)}:ih+{px(60)}:{px(30)}:{px(30)}:color=black@0,"
+                   f"gblur=sigma={px(12)},rotate='{tilt}':c=none:ow=rotw(0.08):oh=roth(0.08)[sh];"
+                   f"[p]pad=iw+{px(60)}:ih+{px(60)}:{px(30)}:{px(30)}:color=black@0,rotate='{tilt}':c=none:ow=rotw(0.08):oh=roth(0.08)[ph];"
+                   f"[bg][sh]overlay=(W-w)/2+{px(10)}:(H-h)/2+{px(16)}[x];[x][ph]overlay=(W-w)/2:(H-h)/2,setsar=1")
         fc += zoomed
     else:
         fc = head + grade + FILL + zoomed
         if look == "cinema":
             fc += (",curves=r='0/0 0.25/0.2 0.75/0.82 1/1':b='0/0.06 0.25/0.29 0.75/0.68 1/0.92',"
-                   f"eq=contrast=1.06,drawbox=0:0:{W}:60:black:fill,drawbox=0:{H - 60}:{W}:60:black:fill")
+                   f"eq=contrast=1.06,drawbox=0:0:{W}:{px(60)}:black:fill,drawbox=0:{H - px(60)}:{W}:{px(60)}:black:fill")
         elif look == "tv":
-            fc += (",eq=saturation=1.25:contrast=1.1,gblur=sigma=1.1:steps=1,rgbashift=rh=-4:bh=4,"
-                   "noise=alls=16:allf=t,drawgrid=w=iw:h=4:t=1:color=black@0.35,"
+            fc += (f",eq=saturation=1.25:contrast=1.1,gblur=sigma={1.1 * K:.2f}:steps=1,rgbashift=rh=-{px(4)}:bh={px(4)},"
+                   f"noise=alls=16:allf=t,drawgrid=w=iw:h={px(4)}:t={max(1, round(K))}:color=black@0.35,"
                    "lenscorrection=k1=0.05:k2=0.03:i=bilinear,vignette=PI/4.2")
         elif look == "film":
             fc += (",colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131,"
                    "eq=contrast=1.12:saturation=0.75:brightness='0.02*sin(t*23)+0.015*sin(t*41)':eval=frame,"
-                   f"noise=alls=22:allf=t,scale={W + 16}:{H + 10},"
-                   f"crop={W}:{H}:'8+3*sin(t*9)':'5+3*sin(t*13)',vignette=PI/3.8")
+                   f"noise=alls=22:allf=t,scale={W + px(16)}:{H + px(10)},"
+                   f"crop={W}:{H}:'{px(8)}+{px(3)}*sin(t*9)':'{px(5)}+{px(3)}*sin(t*13)',vignette=PI/3.8")
         elif look == "duotone":
             fc += (",hue=s=0,eq=contrast=1.2,format=gbrp,"
                    "curves=r='0/0.05 0.5/0.55 1/1':g='0/0.08 0.5/0.42 1/0.86':b='0/0.22 0.5/0.3 1/0.55'")

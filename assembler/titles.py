@@ -51,13 +51,14 @@ def clean(items, total):
     return out
 
 
-def draw(items):
+def draw(items, height=720):
     """يرسم كل عنصر سلسلة PNG شفافة، ويرجّع ملف concat لكل واحد."""
     lists = []
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROMIUM,
                               args=["--no-sandbox", "--allow-file-access-from-files"])
-        page = b.new_page(viewport={"width": 1280, "height": 720})
+        # الصفحة مرسومة على 1280x720، والتكبير بيخلّي الحروف حادة على مقاس الفيديو نفسه
+        page = b.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=height / 720)
         page.goto(f"file://{HERE}/titles.html")
         for k, it in enumerate(items):
             if it["type"] == "next":
@@ -92,9 +93,12 @@ def burn(video, items, out, total):
     items = clean(items, total)
     if not items:
         return video, 0
+    size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", video],
+                          capture_output=True, text=True).stdout.strip().split("\n")[0].split("x")
+    W, H = int(size[0]), int(size[1])
     # RunPod بيشغّل الـ handler جوه asyncio، و Playwright المتزامن بيرفض يشتغل هناك
     with ThreadPoolExecutor(1) as pool:
-        lists = pool.submit(draw, items).result()
+        lists = pool.submit(draw, items, H).result()
     # كل كتابة في جزء لوحدها: ffmpeg بيقرا صور كل الكتابات من الأول، ومع حلقة طويلة الرام بتخلص
     groups = []
     for it, lst in sorted(zip(items, lists), key=lambda x: x[0]["t"]):
@@ -110,7 +114,7 @@ def burn(video, items, out, total):
         for k, (it, lst) in enumerate(g["items"]):
             t = it["t"] - first / FPS
             ins += ["-f", "concat", "-safe", "0", "-i", lst] if lst else ["-i", f"{HERE}/next_card.mp4"]
-            hold = "" if lst else f",tpad=stop_mode=clone:stop_duration={it['dur']:.3f}"
+            hold = "" if lst else f",scale={W}:{H}:flags=lanczos,tpad=stop_mode=clone:stop_duration={it['dur']:.3f}"
             fc.append(f"[{k+1}:v]fps={FPS}{hold},format=rgba,setpts=PTS-STARTPTS+{t:.3f}/TB[t{k}]")
             fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:enable='between(t,{t:.3f},{t + it['dur']:.3f})'[o{k}]")
             prev = f"[o{k}]"
@@ -209,7 +213,7 @@ def _pop(cut, inset, t, out):
     a, b, g = COLOURS.get(t["colour"], COLOURS["red"])
     with sync_playwright() as p:
         br = p.chromium.launch(executable_path=CHROMIUM, args=["--no-sandbox", "--allow-file-access-from-files"])
-        page = br.new_page(viewport={"width": 1280, "height": 720})
+        page = br.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=2)
         page.goto(f"file://{page_file}")
         page.evaluate("""async ([cut, inset, t, a, b, g]) => {
           await document.fonts.load('900 80px Cairo', 'س');
@@ -230,7 +234,7 @@ def _pop(cut, inset, t, out):
           const pill = q('.pill'); if (t.label) { pill.textContent = t.label; if (t.colour !== 'red') pill.classList.add('y'); fit(pill, 680, 42, 24); } else { pill.remove(); big.style.bottom = '40px'; }
           if (inset && t.caption) fit(c.lastElementChild, 536, 38, 22);
         }""", ["file://" + cut, "file://" + inset if inset else "", t, a, b, g])
-        page.screenshot(path=out, type="jpeg", quality=92)
+        page.screenshot(path=out, type="jpeg", quality=95)
         br.close()
 
 
@@ -240,7 +244,7 @@ def _thumb(image, main, sub, out):
         f.write(THUMB)
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROMIUM, args=["--no-sandbox", "--allow-file-access-from-files"])
-        page = b.new_page(viewport={"width": 1280, "height": 720})
+        page = b.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=2)
         page.goto(f"file://{page_file}")
         # الخط بيصغر لحد ما الكلام يدخل في ٣ سطور
         page.evaluate("""async ([src, main, sub]) => {
@@ -249,12 +253,12 @@ def _thumb(image, main, sub, out):
           img.src = src; await img.decode(); t.textContent = main; sub ? e.textContent = sub : e.remove();
           let z = 132; do { t.style.fontSize = z + 'px'; z -= 4 } while (z > 56 && (t.offsetHeight > z * 1.3 * 3.4 || t.scrollWidth > 640));
         }""", ["file://" + image, main, sub])
-        page.screenshot(path=out, type="jpeg", quality=92)
+        page.screenshot(path=out, type="jpeg", quality=95)
         b.close()
 
 
 def thumb(inp, fetch):
-    """mode = "thumb": صورة مصغرة 1280x720 بكتابة عربي.
+    """mode = "thumb": صورة مصغرة 2560x1440 بكتابة عربي، وأقل من ٢ ميجا عشان يوتيوب.
     {cutout_url, main, accent?, label?, caption?, inset_url?, colour?}  الشخص مرسوم على خلفية خضرا سادة
     {image_url, main, sub?}  الشكل القديم: صورة كاملة وعليها كلام"""
     txt = {k: " ".join(str(inp.get(k) or "").split()) for k in ("main", "accent", "label", "caption", "colour", "sub")}
@@ -269,4 +273,10 @@ def thumb(inp, fetch):
             pool.submit(_pop, cut, inset, txt, out).result()
         else:
             pool.submit(_thumb, src, f'{txt["main"]} {txt["accent"]}'.strip(), txt["sub"] or txt["label"], out).result()
+    from PIL import Image
+    q = 90
+    while os.path.getsize(out) > 1_900_000 and q > 60:
+        Image.open(out).convert("RGB").save(f"{out}.jpg", quality=q)
+        os.replace(f"{out}.jpg", out)
+        q -= 6
     return out, {"main": txt["main"], "layout": "cutout" if pop else "full"}

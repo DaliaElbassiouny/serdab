@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 import titles
 
 WORK = "/tmp/job"
-W, H, FPS, RATE = 1280, 720, 25, 48000
+W, H, FPS, RATE = 1920, 1080, 25, 48000     # يوتيوب بيكتب HD من 1080 بس
 # os.cpu_count() جوه الكونتينر بيرجّع أنوية السيرفر كله، و ffmpeg بيفتح threads على قدها والرام بتخلص
 CPUS = 2
 X264 = ["-c:v", "libx264", "-threads", str(CPUS), "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
@@ -46,7 +46,7 @@ def drop(*paths):
             os.remove(p)
 
 
-def fit(path, zoom=1):
+def fit(path, zoom=1, sharpen=False):
     """مقاس واحد وتعريف ألوان واحد لكل المصادر. لو الألوان اتغيّرت في نص ملف واحد، ffmpeg بيعيد الفلتر من الأول والمشاهد بتضيع."""
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,height",
                         "-of", "default=nw=1", path], capture_output=True, text=True).stdout
@@ -54,8 +54,10 @@ def fit(path, zoom=1):
     space = got.get("color_space", "unknown")
     known = {"bt709": "bt709", "bt470bg": "bt601", "smpte170m": "bt601"}
     src = known.get(space) or ("auto" if space == "gbr" else "bt709" if int(got.get("height") or 0) >= 720 else "bt601")
-    return (f"scale={W*zoom}:{H*zoom}:force_original_aspect_ratio=increase:in_color_matrix={src}:out_color_matrix=bt709:out_range=tv,"
-            f"crop={W*zoom}:{H*zoom},setsar=1,{TAGS}")
+    # اللقطات المرسومة بتتحرك على 480، والتكبير بـ lanczos مع حدة خفيفة بيرجّع خطوط الرسمة
+    fine = ",unsharp=5:5:0.6:5:5:0" if sharpen and int(got.get("height") or H) < H else ""
+    return (f"scale={W*zoom}:{H*zoom}:flags=lanczos:force_original_aspect_ratio=increase:in_color_matrix={src}:out_color_matrix=bt709:out_range=tv,"
+            f"crop={W*zoom}:{H*zoom}{fine},setsar=1,{TAGS}")
 
 
 def whole(path, n):
@@ -106,7 +108,7 @@ def shot(job, fetch, look=None):
         # السرعة بتتظبط على مدة اللقطة عشان آخر صورة تفضل هي بداية اللي بعدها
         # أما trim فبياخد أول المقطع بسرعته الطبيعية ويسيب الباقي
         rate = "PTS-STARTPTS" if job.get("trim") else f"N*{n / frames(src):.6f}/{FPS}/TB"
-        ff("-i", src, "-vf", f"{fit(src)},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2{grade}",
+        ff("-i", src, "-vf", f"{fit(src, sharpen=not job.get('trim'))},setpts={rate},fps={FPS},tpad=stop_mode=clone:stop_duration=2{grade}",
            "-frames:v", n, "-an", *X264, out)
     whole(out, n)
     os.remove(src)
