@@ -10,7 +10,7 @@
   sub    سطر ترجمة، تحت في النص
   subscribe شارة اشتراك صغيرة في الجنب (main اسم القناة، sub كلمة الزرار)
   question  سؤال المشاهدين في آخر الحلقة (main السؤال، sub الدعوة للكومنت)
-  next      كارت الحلقة الجاية: شخص مجهول، و main سؤال للمشاهدين، بيغطي الشاشة لحد آخر الفيديو وفيه مكان لعناصر End screen
+  next      كارت الحلقة الجاية: فيديو ثابت جاهز (next_card.mp4) بيغطي الشاشة لحد آخر الحلقة، وفيه مكان لعناصر End screen. main مابيتكتبش
   emoji  إيموجي متحرك (main)، و x و y مكانه من 0 لـ 1
 
 الكتابة بتترسم في Chromium عشان العربي يطلع مظبوط، وكل فريم بيتحسب
@@ -60,12 +60,15 @@ def draw(items):
         page = b.new_page(viewport={"width": 1280, "height": 720})
         page.goto(f"file://{HERE}/titles.html")
         for k, it in enumerate(items):
+            if it["type"] == "next":
+                lists.append(None)
+                continue
             d = f"{WORK}/title{k:02d}"
             shutil.rmtree(d, ignore_errors=True)
             os.makedirs(d)
             page.evaluate("i => setup(i)", it)
             n = max(1, round(it["dur"] * FPS))
-            t_in, t_out = {"sub": (SUB_IN, SUB_OUT), "emoji": (it["dur"], 0), "subscribe": (it["dur"], 0), "next": (IN_SECONDS, 0)}.get(it["type"], (IN_SECONDS, OUT_SECONDS))
+            t_in, t_out = {"sub": (SUB_IN, SUB_OUT), "emoji": (it["dur"], 0), "subscribe": (it["dur"], 0)}.get(it["type"], (IN_SECONDS, OUT_SECONDS))
             lst, f = [], 0
             while f < n:
                 t = f / FPS
@@ -106,8 +109,9 @@ def burn(video, items, out, total):
         ins, fc, prev = [], ["[0:v]setpts=PTS-STARTPTS" + ("" if len(groups) == 1 else f",fps={FPS}") + "[base]"], "[base]"
         for k, (it, lst) in enumerate(g["items"]):
             t = it["t"] - first / FPS
-            ins += ["-f", "concat", "-safe", "0", "-i", lst]
-            fc.append(f"[{k+1}:v]fps={FPS},format=rgba,setpts=PTS-STARTPTS+{t:.3f}/TB[t{k}]")
+            ins += ["-f", "concat", "-safe", "0", "-i", lst] if lst else ["-i", f"{HERE}/next_card.mp4"]
+            hold = "" if lst else f",tpad=stop_mode=clone:stop_duration={it['dur']:.3f}"
+            fc.append(f"[{k+1}:v]fps={FPS}{hold},format=rgba,setpts=PTS-STARTPTS+{t:.3f}/TB[t{k}]")
             fc.append(f"{prev}[t{k}]overlay=0:0:eof_action=pass:enable='between(t,{t:.3f},{t + it['dur']:.3f})'[o{k}]")
             prev = f"[o{k}]"
         parts.append(f"{out}.{len(parts):03d}.mp4")

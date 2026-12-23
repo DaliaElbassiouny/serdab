@@ -12,5 +12,5 @@ RUN curl -sL -o /app/Cairo.ttf \
     "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt,wght%5D.ttf" \
  && python -c "from PIL import ImageFont; ImageFont.truetype('/app/Cairo.ttf', 40)"
 
-COPY *.py titles.html /app/
+COPY *.py titles.html next_card.mp4 /app/
 CMD ["python", "-u", "handler.py"]
